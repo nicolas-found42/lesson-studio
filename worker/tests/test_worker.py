@@ -69,7 +69,7 @@ def fake_render(plan, out_dir, app_url, token, on_progress=None, **_):
     open(os.path.join(out_dir, "lesson.mp4"), "wb").write(b"x")
     if on_progress:
         on_progress("video", 0.5, "Drawing the video")
-    return {"mp4": os.path.join(out_dir, "lesson.mp4"), "seconds": 95.6, "bytes": 10_400_000, "voice": "en-US-JennyNeural", "captions": True, "took": 120}
+    return {"mp4": os.path.join(out_dir, "lesson.mp4"), "seconds": 95.6, "bytes": 10_400_000, "voice": "af_heart", "captions": True, "took": 120}
 
 
 def run(store, render=fake_render, tmp="."):
@@ -83,7 +83,7 @@ def run(store, render=fake_render, tmp="."):
 @pytest.mark.parametrize("error,expected", [
     (ValueError("Slide 2 has no voiceover."), "Slide 2 has no voiceover."),
     (RuntimeError("The app's slide page answered 404. Is the app running"), "couldn't reach the app"),
-    (RuntimeError("No voice worked for the whole video: x"), "voice service didn't respond"),
+    (worker.NarrationError("Local narration failed: x"), "Local narration failed"),
     (RuntimeError("The slide fonts didn't load (montserrat)."), "fonts didn't load"),
     (StoreError("disk full"), "Studio database"),
     (RuntimeError("something odd and technical: /usr/lib/x.so"), "Something went wrong"),
@@ -142,14 +142,14 @@ def test_the_renderer_gets_the_lessons_plan_and_settings_and_a_folder_for_that_l
 
 def test_a_failed_render_marks_the_job_failed_with_a_readable_message_and_does_not_move_the_lesson(tmp_path):
     def broken(*a, **k):
-        raise RuntimeError("No voice worked for the whole video: boom")
+        raise worker.NarrationError("Local narration failed: boom")
 
     store = FakeStore(LESSON)
     ok, logs = run(store, render=broken, tmp=tmp_path)
     assert ok is False
     assert "finish_video" not in store.names()
     last_job = [c for c in store.calls if c[0] == "update_job"][-1]
-    assert last_job[1] == "error" and "voice service" in last_job[2]
+    assert last_job[1] == "error" and "Local narration" in last_job[2]
     assert [c for c in store.calls if c[0] == "update_event"][-1][1] == "error"
     assert any("boom" in line for line in logs)  # the technical detail goes to the worker window
 

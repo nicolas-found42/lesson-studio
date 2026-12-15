@@ -10,7 +10,7 @@ Pause any automatic deployment of main to the previous web host first. This bran
 
 1. On a fresh Ubuntu 24.04 host, review [setup-server.sh](setup-server.sh) before running it with sudo. It updates system packages, configures a firewall, installs Node 24, Python, browser dependencies and Caddy, and creates a dedicated lesson user. Confirm SSH access and firewall rules first. Register the generated public deploy key read-only if needed.
 2. As the lesson user, clone the repository into /opt/lesson-studio. For a pre-merge test use a separate host with the PR checked out. The update script tracks main, so run the install and build commands manually for that test.
-3. Copy [web.env.example](web.env.example) and [worker.env.example](worker.env.example) to /etc/lesson-studio/web.env and worker.env. Set ownership to root:lesson and mode 0640. Generate a shared random RENDER_TOKEN with a password manager. Set the public HTTPS origin, the provider key and model. Keep provider keys scoped to the process that uses them.
+3. Copy [web.env.example](web.env.example) and [worker.env.example](worker.env.example) to /etc/lesson-studio/web.env and worker.env. Set ownership to root:lesson and mode 0640. Generate a shared random RENDER_TOKEN with a password manager. Set the public HTTPS origin, the provider key and model. Keep provider keys scoped to the process that uses them. Keep the worker user's home persistent for Kokoro's verified 142 MB voice files. If overriding KOKORO_MODEL_DIR, export the same path when provisioning.
 4. From web/ as lesson, run the following before publishing traffic.
 
 ```sh
@@ -19,6 +19,7 @@ npm ci
 npm run build
 /opt/venv/bin/pip install -r ../worker/requirements.txt
 /opt/venv/bin/playwright install chromium
+(cd ../worker && /opt/venv/bin/python -m render.model)
 ```
 
 5. Install the two lesson-*.service files under /etc/systemd/system, run systemctl daemon-reload and enable both services with systemctl enable --now lesson-web lesson-worker. Replace the example hostname in [Caddyfile](Caddyfile) with the domain pointing at the machine. Install it under /etc/caddy and reload Caddy. Expose only the HTTPS site. Restrict sign-ups at the network boundary for a team trial.

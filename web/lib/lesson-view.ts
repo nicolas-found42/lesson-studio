@@ -3,7 +3,7 @@ import type { Screen } from "@/lib/screens";
 import type { Lesson, StepKey } from "@/lib/data";
 import type { Plan, Proposal } from "@/lib/ai/prompts";
 import { DEFAULTS, slideTimecodes, words, type LessonSettings } from "@/lib/timing";
-import { voiceName } from "@/lib/voices";
+import { renderVoice } from "@/lib/voices";
 
 export type IdeaState = {
   prompt: string;
@@ -66,7 +66,7 @@ export function toLesson(row: LessonRow, now: number): Lesson {
     audience: proposal?.audience ?? "",
     stage: row.stage,
     durationSec: settings.durationSec,
-    voice: voiceName(settings.voice),
+    voice: renderVoice(settings.voice).name,
     slides: sections.length,
     captions: settings.captions,
     approved: row.final_video_id === undefined ? undefined : Boolean(row.final_video_id),

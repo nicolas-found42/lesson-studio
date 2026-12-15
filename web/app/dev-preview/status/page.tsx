@@ -30,8 +30,8 @@ const SAMPLES: Sample[] = [
   { title: "Video step: queued, but the video maker isn't running", stage: "video", hasProposals: true, hasPlan: true, activities: approved, job: job({ created_at: ago(75) }) },
   { title: "Video step: the video maker is working", stage: "video", hasProposals: true, hasPlan: true, activities: approved, job: job({ state: "working", message: "Drawing the video: 38 of 95 seconds", progress: 0.46, created_at: ago(140), updated_at: ago(2) }) },
   { title: "Video step: the video maker went quiet", stage: "video", hasProposals: true, hasPlan: true, activities: approved, job: job({ state: "working", message: "Drawing the video: 38 of 95 seconds", progress: 0.46, created_at: ago(900), updated_at: ago(200) }) },
-  { title: "Video step: the last attempt failed", stage: "video", hasProposals: true, hasPlan: true, activities: approved, job: job({ state: "error", message: "The voice service didn't respond. Wait a few minutes and try again.", created_at: ago(300), updated_at: ago(200) }) },
-  { title: "Review step: your turn", stage: "review", hasProposals: true, hasPlan: true, activities: [act({ step: "video", label: "Making the video", message: "Video ready: 95.6 s, 10.4 MB, voice en-US-JennyNeural, made in 118 s", created_at: ago(200), finished_at: ago(82) }), ...approved] },
+  { title: "Video step: the last attempt failed", stage: "video", hasProposals: true, hasPlan: true, activities: approved, job: job({ state: "error", message: "Local narration failed. Wait a few minutes and try again.", created_at: ago(300), updated_at: ago(200) }) },
+  { title: "Review step: your turn", stage: "review", hasProposals: true, hasPlan: true, activities: [act({ step: "video", label: "Making the video", message: "Video ready: 95.6 s, 10.4 MB, voice af_heart, made in 118 s", created_at: ago(200), finished_at: ago(82) }), ...approved] },
   { title: "Published: finished", stage: "published", hasProposals: true, hasPlan: true, activities: [act({ step: "review", label: "Video approved", created_at: ago(30), finished_at: ago(30) }), ...approved] },
 ];
 

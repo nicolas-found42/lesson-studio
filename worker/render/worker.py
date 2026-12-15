@@ -12,6 +12,7 @@ from uuid import UUID
 
 from .images import inline_images
 from .pipeline import make_video
+from .voice import NarrationError
 from .store import StoreError, SQLiteStore
 
 POLL_SECONDS = 1
@@ -31,8 +32,8 @@ def friendly_error(e: Exception) -> str:
         return text  # our own checks, already written for people ("Slide 2 has no voiceover.")
     if "slide page answered" in low or "connect call failed" in low or "net::err_connection" in low:
         return "The video maker couldn't reach the app to draw the slides. Check the app is running, and that APP_URL matches."
-    if "no voice worked" in low:
-        return "The voice service didn't respond. Wait a few minutes and try again."
+    if isinstance(e, NarrationError):
+        return "Local narration failed. Check the voice model installation and the slide text."
     if "fonts didn't load" in low:
         return "The slide fonts didn't load, so the video would look wrong. Try again."
     if "executable doesn't exist" in low or "chrome" in low and "launch" in low:

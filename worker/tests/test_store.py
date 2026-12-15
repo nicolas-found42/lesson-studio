@@ -48,7 +48,7 @@ def test_images_and_activity(store):
 def result(tmp_path):
     source = tmp_path / "source.mp4"
     source.write_bytes(b"video")
-    return dict(mp4=source, seconds=24, took=9, stages={"voice": 2}, voice="Jenny", captions=True)
+    return dict(mp4=source, seconds=24, took=9, stages={"voice": 2}, voice="af_heart", captions=True)
 
 
 @pytest.mark.parametrize("stage,expected", [("video", "review"), ("review", "review"), ("published", "published")])

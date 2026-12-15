@@ -1,5 +1,5 @@
 # Packages the video worker needs. Installed into a virtual environment kept outside OneDrive (see worker/README.md).
-edge-tts>=7.0            # the voice (word-by-word timings come with it)
+kokoro-onnx==0.6.1       # local speech with phoneme timings
 imageio-ffmpeg>=0.5      # ships its own ffmpeg, so nothing else to install
 numpy>=1.26              # the generated background music
 pillow>=10               # drawing frames and captions

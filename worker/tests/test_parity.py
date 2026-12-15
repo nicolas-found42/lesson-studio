@@ -24,7 +24,7 @@ def test_timing_constants_match_the_apps_length_meter():
 def test_speaking_rates_match_the_app():
     ts = (WEB / "timing.ts").read_text(encoding="utf-8")
     for speed, rate in config.SPEED_RATES.items():
-        assert re.search(rf'id:\s*"{speed}".*?ttsRate:\s*"{re.escape(rate)}"', ts), f"{speed} rate differs from timing.ts"
+        assert re.search(rf'id:\s*"{speed}".*?ttsRate:\s*{re.escape(str(rate))}\b', ts), f"{speed} rate differs from timing.ts"
 
 
 def test_card_designs_match_the_apps_designs():
@@ -40,3 +40,12 @@ def test_card_designs_match_the_apps_designs():
         if m and "noteMaxWords" in chunk:
             with_note.add(m.group(1))
     assert with_note == NOTE_DESIGNS, f"designs with a tip differ: app={with_note} worker={NOTE_DESIGNS}"
+
+
+def test_local_voices_and_previews_match_the_worker():
+    source = (WEB / "voices.ts").read_text(encoding="utf-8")
+    ids = re.findall(r'id: "([a-z_]+)"', source)
+    assert ids[0] == config.DEFAULT_VOICE
+    assert set(ids) == config.VOICE_IDS
+    for name in ids:
+        assert (WEB.parent / "public" / "voices" / f"{name}.mp3").stat().st_size > 0
