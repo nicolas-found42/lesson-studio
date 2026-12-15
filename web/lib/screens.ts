@@ -88,10 +88,6 @@ export function screensBlock(screens: Screen[]): string {
 
 type SectionLike = { screen?: number; caption?: string; design: string; points: string[]; extras?: Extra[] };
 
-const PICTURE_AREA = { top: 130, height: 290 }; // below the slide's title, above the footer
-const PICTURE_MAX = { w: 800, h: 270 };
-const CAPTION_BOX = { x: 80, y: 430, w: 800, h: 64 };
-
 /**
  * Puts each screen's picture on the slide the AI gave it to, with an arrow on the thing to click. A screen slide keeps only its
  * title and picture (the voiceover says the rest). Returns the sections and the numbers (1-based) of screens no slide used.
@@ -108,15 +104,18 @@ export function attachScreens<S extends SectionLike>(sections: S[], screens: Scr
     used.add(screen);
     const taken = (rest.extras ?? []).map((e) => e.id);
     const base = imageExtra(sc.src, sc.w, sc.h, sc.shows || sc.note || "Screenshot", taken);
-    const scale = Math.min(PICTURE_MAX.w / sc.w, PICTURE_MAX.h / sc.h);
-    const w = Math.max(40, Math.round(sc.w * scale)), h = Math.max(30, Math.round(sc.h * scale));
-    const picture: Extra = { ...base, w, h, x: Math.round((960 - w) / 2), y: Math.round(PICTURE_AREA.top + (PICTURE_AREA.height - h) / 2) };
-    const arrow = sc.box ? newExtra("mark", [...taken, picture.id], undefined, "rect", "arrow") : null;
-    // One sentence under the picture, so the slide teaches on its own: what to do here and why.
     const words = (caption ?? "").replace(/\s+/g, " ").trim().slice(0, 160);
-    const text: Extra | null = words ? { ...newExtra("text", [...taken, picture.id, ...(arrow ? [arrow.id] : [])]), ...CAPTION_BOX, text: words } : null;
+    // Leave space above the footer at y=480 for two or three lines of 24pt text.
+    const captionHeight = words.length > 108 ? 98 : 65;
+    const captionTop = 470 - captionHeight;
+    const area = { top: 130, height: words ? captionTop - 150 : 290 };
+    const scale = Math.min(800 / sc.w, Math.min(270, area.height) / sc.h);
+    const w = Math.max(40, Math.round(sc.w * scale)), h = Math.max(30, Math.round(sc.h * scale));
+    const picture: Extra = { ...base, w, h, x: Math.round((960 - w) / 2), y: Math.round(area.top + (area.height - h) / 2) };
+    const arrow = sc.box ? newExtra("mark", [...taken, picture.id], undefined, "rect", "arrow") : null;
+    const text: Extra | null = words ? { ...newExtra("text", [...taken, picture.id, ...(arrow ? [arrow.id] : [])]), x: 64, y: captionTop, w: 832, h: captionHeight, text: words } : null;
     let next = { ...rest, design: "bullets", points: [] as string[], extras: [...(rest.extras ?? []), picture, ...(arrow ? [arrow] : []), ...(text ? [text] : [])] };
-    if (arrow && sc.box) next = placeOnTarget(next, picture.id, arrow.id, sc.box, sc.w / sc.h, false, PICTURE_AREA);
+    if (arrow && sc.box) next = placeOnTarget(next, picture.id, arrow.id, sc.box, sc.w / sc.h, false, area);
     return next;
   });
   return { sections: out, unused: screens.map((_, i) => i + 1).filter((n) => !used.has(n)) };
