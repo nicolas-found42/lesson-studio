@@ -36,6 +36,7 @@ def caption_font_path() -> str:
     """The font for captions. CAPTION_FONT overrides; otherwise a bold font that ships with the system."""
     candidates = [
         os.environ.get("CAPTION_FONT", ""),
+        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
         r"C:\Windows\Fonts\seguisb.ttf",
         r"C:\Windows\Fonts\segoeuib.ttf",
         r"C:\Windows\Fonts\arialbd.ttf",

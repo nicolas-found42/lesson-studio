@@ -23,6 +23,7 @@ from .music import write_wav
 from .timeline import Caption, Timeline
 
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+CAPTION_BAND = 126
 Progress = Callable[[str, float, str], None]
 
 
@@ -55,6 +56,8 @@ class CaptionPainter:
         for i, (t, wd) in enumerate(zip(texts, widths)):
             d.text((x, pad_y - 4), t, font=self.font, fill=CAPTION_HILITE if i == current else (255, 255, 255))
             x += wd + space
+        if img.width > W - 80:
+            img = img.resize((W - 80, round(h * (W - 80) / img.width)), Image.LANCZOS)
         self.cache[key] = img
         return img
 
@@ -74,23 +77,23 @@ class Picture:
     def release(self) -> None:
         self._imgs.clear()
 
-    def frame(self, t: float) -> Image.Image:
+    def frame(self, t: float, size: tuple[int, int]) -> Image.Image:
         """The slide at time t: its current picture, fading in over the previous one, with the camera move."""
         k = max(i for i, s in enumerate(self.times) if s <= t) if t >= self.times[0] else 0
-        base = self._camera(self._img(k), t)
+        base = self._camera(self._img(k), t, size)
         if k > 0 and t - self.times[k] < REVEAL:
-            prev = self._camera(self._img(k - 1), t)
+            prev = self._camera(self._img(k - 1), t, size)
             base = Image.blend(prev, base, ease((t - self.times[k]) / REVEAL))
         return base
 
-    def _camera(self, img: Image.Image, t: float) -> Image.Image:
+    def _camera(self, img: Image.Image, t: float, size: tuple[int, int]) -> Image.Image:
         p = min(1.0, max(0.0, (t - self.start) / max(0.1, self.end - self.start)))
         z = 1 + ZOOM * ease(p)
         sw, sh = img.width / z, img.height / z
         cx = img.width / 2 + self.dir * (img.width - sw) / 4 * ease(p)
         cy = img.height / 2
         box = (cx - sw / 2, cy - sh / 2, cx + sw / 2, cy + sh / 2)
-        return img.resize((W, H), Image.BICUBIC, box=box, reducing_gap=2.0)
+        return img.resize(size, Image.BICUBIC, box=box, reducing_gap=2.0)
 
 
 @dataclass
@@ -146,9 +149,15 @@ def _pictures(job: Job) -> list[Picture]:
 def render_frame(t: float, pictures: list[Picture], tl: Timeline, painter: CaptionPainter | None, white: Image.Image) -> Image.Image:
     """Everything that makes up the frame at time t. Depends only on t, so any frame can be drawn on its own."""
     idx = max(i for i, p in enumerate(pictures) if p.start <= t)
-    img = pictures[idx].frame(t)
+    # Keep the slide at a constant scale through pauses so subtitles never cover the lesson.
+    size = (W * (H - CAPTION_BAND) // H, H - CAPTION_BAND) if painter else (W, H)
+    img = pictures[idx].frame(t, size)
     if idx > 0 and t - pictures[idx].start < FADE:  # crossfade from the previous slide
-        img = Image.blend(pictures[idx - 1].frame(t), img, ease((t - pictures[idx].start) / FADE))
+        img = Image.blend(pictures[idx - 1].frame(t, size), img, ease((t - pictures[idx].start) / FADE))
+    if painter:
+        canvas = white.copy()
+        canvas.paste(img, ((W - img.width) // 2, 0))
+        img = canvas
     if t < 0.6:
         img = Image.blend(white, img, ease(t / 0.6))
     if t > tl.total - 0.8:
@@ -158,8 +167,7 @@ def render_frame(t: float, pictures: list[Picture], tl: Timeline, painter: Capti
         if cap:
             cur = max([j for j, w in enumerate(cap.words) if cap.base + w["t"] <= t] or [0])
             ci = painter.image(cap.words, cur)
-            img = img.copy()
-            img.paste(ci, ((W - ci.width) // 2, H - ci.height - 62), ci)
+            img.paste(ci, ((W - ci.width) // 2, H - ci.height - 20), ci)
     return img
 
 
@@ -261,15 +269,16 @@ def draw_video(
     return len(jobs)
 
 
-def mix_audio(video_only: str, mp3s: list[str], voice_starts: list[float], total: float, out_dir: str, out_path: str) -> None:
+def mix_audio(video_only: str, mp3s: list[str], voice_starts: list[float], total: float, out_dir: str, out_path: str, tempo: float = 1.0) -> None:
     """Each slide's voice at its start time, the music underneath (quieter while someone speaks), joined onto the video."""
     voices = os.path.join(out_dir, "voices.wav")
     inputs: list[str] = []
     chains: list[str] = []
+    adjust = f"atempo={tempo}," if tempo != 1 else ""
     for i, (mp3, vs) in enumerate(zip(mp3s, voice_starts)):
         inputs += ["-i", mp3]
         ms = int(vs * 1000)
-        chains.append(f"[{i}:a]adelay={ms}|{ms}[v{i}]")
+        chains.append(f"[{i}:a]{adjust}adelay={ms}|{ms}[v{i}]")
     mix = "".join(f"[v{i}]" for i in range(len(mp3s)))
     subprocess.run(
         [FFMPEG, "-y", "-loglevel", "error", *inputs, "-filter_complex",
