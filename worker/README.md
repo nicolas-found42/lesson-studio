@@ -11,3 +11,28 @@ For normal pace, a measured overrun above 5% can speed up the narration by at mo
 Pillow draws reveals, transitions and captions. NumPy synthesizes the music. FFmpeg encodes H.264 and mixes AAC audio. The database records a video only after the private MP4 is on disk. A successful job includes the output duration and the elapsed times for photography, narration, drawing and mixing. The job and published selection are separate so a new render keeps the previously approved video.
 
 Run `python -m pytest -q` here. A standalone sample render needs a separately started web app with matching RENDER_TOKEN. Run `python -m render samples/sample-lesson.json --out out/sample` with APP_URL set.
+
+## Frame rendering
+
+Install the accelerator with `python -m pip install ./fastframes` from this directory. It needs a C compiler and Python development headers at build time. Confirm the build with `python -c "import lesson_frames"`. If the module is absent, the worker uses Pillow. Reinstall after changing the C source and restart the worker.
+
+For standard 4K captures the renderer classifies tiles once. It skips filtering only where every contributing pixel has one color. Dense photographs, nonstandard inputs and machines without the extension use the original resize path. [Implementation notes and measurements](../docs/research/faster-video-frames.md) explain the tradeoffs.
+
+### Reproduce a comparison
+
+Start a web server with a shared RENDER_TOKEN and set APP_URL and RENDER_TOKEN for the worker. Use a new work folder. Capture once, then replay the same screenshots, narration timing, frame count and encoding settings on each revision. The replay writes a picture-only MP4. Add `--no-captions` to compare full-height slides.
+
+```sh
+KEEP_WORK=1 python -m render samples/sample-lesson.json --out out/bench
+python benchmark_frames.py samples/sample-lesson.json out/bench out/fast.mp4
+```
+
+To benchmark the previous worker from the same checkout, export it and copy only the timing script. Run both commands in the same Python environment. The older code always uses Pillow. Compare SHA-256 values across runs on the same machine. Compare decoded frames separately if container metadata differs.
+
+```sh
+git -C .. archive HEAD^ worker | tar -x -C out/bench
+cp benchmark_frames.py out/bench/worker/
+python out/bench/worker/benchmark_frames.py samples/sample-lesson.json out/bench out/reference.mp4
+```
+
+Keep the benchmark directory private. It includes the source images and recordings.

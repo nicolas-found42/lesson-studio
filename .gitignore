@@ -26,3 +26,7 @@ Thumbs.db
 *.sqlite-shm
 *.sqlite-wal
 .venv/
+
+# Native frame accelerator
+worker/fastframes/build/
+worker/fastframes/*.egg-info/

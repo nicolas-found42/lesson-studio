@@ -8,13 +8,15 @@ Use Node 24, Python 3.11–3.13 with SQLite 3.38+ and Chrome. From the repositor
 
 ```sh
 python3 -m venv "$HOME/.lesson-studio/venv"
-"$HOME/.lesson-studio/venv/bin/python" -m pip install -r worker/requirements.txt
+"$HOME/.lesson-studio/venv/bin/python" -m pip install -r worker/requirements.txt ./worker/fastframes
 (cd worker && "$HOME/.lesson-studio/venv/bin/python" -m render.model)
 cd web
 npm ci
 npm run build
 npm run studio
 ```
+
+The optional [frame accelerator](worker/README.md#frame-rendering) builds with a C compiler. Without it, the renderer uses Pillow.
 
 On Windows, create the virtual environment under %USERPROFILE%\.lesson-studio\venv and use Scripts\python.exe. If Chrome is unavailable, run the environment's Python with `-m playwright install chromium`. Set STUDIO_PYTHON to select another virtual environment.
 

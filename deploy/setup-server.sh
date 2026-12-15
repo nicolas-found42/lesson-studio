@@ -9,7 +9,7 @@ echo "== 1/8 Updating the system"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
 apt-get upgrade -y
-apt-get install -y ca-certificates curl gnupg git ufw build-essential python3 python3-venv python3-pip fonts-dejavu-core debian-keyring debian-archive-keyring apt-transport-https unattended-upgrades
+apt-get install -y ca-certificates curl gnupg git ufw build-essential python3 python3-dev python3-venv python3-pip fonts-dejavu-core debian-keyring debian-archive-keyring apt-transport-https unattended-upgrades
 
 echo "== 2/8 Swap file (video work can use a lot of memory for a moment)"
 if [ ! -f /swapfile ]; then

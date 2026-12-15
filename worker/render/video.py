@@ -10,13 +10,17 @@ import multiprocessing
 import os
 import shutil
 import subprocess
-import time
 from collections.abc import Callable
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, wait
 from dataclasses import dataclass
 
 import imageio_ffmpeg
 from PIL import Image, ImageDraw, ImageFont
+
+try:
+    import lesson_frames
+except ImportError:
+    lesson_frames = None
 
 from .config import CAPTION_HILITE, CRF, FADE, FPS, H, INK, MUSIC_VOLUME, REVEAL, W, ZOOM, caption_font_path
 from .music import write_wav
@@ -62,16 +66,39 @@ class CaptionPainter:
         return img
 
 
+class CameraSource:
+    """Keep one decoded copy per picture. Dense or nonstandard images use Pillow."""
+
+    def __init__(self, path: str) -> None:
+        with Image.open(path) as shot:
+            self.width, self.height = shot.size
+            image = shot.convert("RGB")
+        self.image: Image.Image | None = image
+        if lesson_frames and image.size == (3840, 2160) and (W, H, CAPTION_BAND) == (1920, 1080, 126):
+            rgb = image.tobytes()
+            mask = lesson_frames.flat_tiles(rgb)
+            # Photograph-heavy slides offer little work to skip.
+            if mask.count(b"\x01") >= len(mask) // 5:
+                self.rgb, self.mask = rgb, mask
+                self.image = None
+
+    def resize(self, size: tuple[int, int], box: tuple[float, float, float, float]) -> Image.Image:
+        if self.image is not None:
+            return self.image.resize(size, Image.BICUBIC, box=box, reducing_gap=2.0)
+        pixels = lesson_frames.resize(self.rgb, self.mask, size, box)
+        return Image.frombytes("RGB", size, pixels)
+
+
 class Picture:
     """One slide's pictures with the camera move. Images load when first needed and are dropped once the video has moved on."""
 
     def __init__(self, paths: list[str], times: list[float], start: float, end: float, camera_dir: int) -> None:
         self.paths, self.times, self.start, self.end, self.dir = paths, times, start, end, camera_dir
-        self._imgs: dict[int, Image.Image] = {}
+        self._imgs: dict[int, CameraSource] = {}
 
-    def _img(self, k: int) -> Image.Image:
+    def _img(self, k: int) -> CameraSource:
         if k not in self._imgs:
-            self._imgs[k] = Image.open(self.paths[k]).convert("RGB")
+            self._imgs[k] = CameraSource(self.paths[k])
         return self._imgs[k]
 
     def release(self) -> None:
@@ -86,14 +113,14 @@ class Picture:
             base = Image.blend(prev, base, ease((t - self.times[k]) / REVEAL))
         return base
 
-    def _camera(self, img: Image.Image, t: float, size: tuple[int, int]) -> Image.Image:
+    def _camera(self, img: CameraSource, t: float, size: tuple[int, int]) -> Image.Image:
         p = min(1.0, max(0.0, (t - self.start) / max(0.1, self.end - self.start)))
         z = 1 + ZOOM * ease(p)
         sw, sh = img.width / z, img.height / z
         cx = img.width / 2 + self.dir * (img.width - sw) / 4 * ease(p)
         cy = img.height / 2
         box = (cx - sw / 2, cy - sh / 2, cx + sw / 2, cy + sh / 2)
-        return img.resize(size, Image.BICUBIC, box=box, reducing_gap=2.0)
+        return img.resize(size, box)
 
 
 @dataclass
@@ -251,7 +278,7 @@ def draw_video(
             with ProcessPoolExecutor(max_workers=len(jobs), mp_context=ctx, initializer=_init_worker, initargs=(counters,)) as pool:
                 futures = [pool.submit(render_range, j) for j in jobs]
                 while not all(f.done() for f in futures):
-                    time.sleep(0.5)
+                    wait(futures, timeout=0.5)
                     if on_progress:
                         done = sum(counters)
                         on_progress("video", done / frames, f"Drawing the video: {int(done / FPS)} of {int(tl.total)} seconds ({len(jobs)} parts at once)")
