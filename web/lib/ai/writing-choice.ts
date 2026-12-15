@@ -1,8 +1,8 @@
 import { checkZaiPlanOwner } from "./zai-plan";
 import { getProvider } from "./provider";
 import { aiLabel } from "@/lib/events";
-import { getSession } from "@/lib/supabase/server";
-import { requireApproval } from "@/lib/config";
+import { getSession } from "@/lib/sqlite/server";
+import { activeProfile } from "@/lib/config";
 import { AIUserError } from "./errors";
 import { listModels } from "./catalog/list";
 import { requireProvider } from "./catalog/providers";
@@ -10,7 +10,7 @@ import { selectedWriter } from "./catalog/writer";
 
 export async function writingProfile() {
   const { profile } = await getSession();
-  if (!profile || profile.suspended || (requireApproval() && !profile.approved)) {
+  if (!activeProfile(profile)) {
     throw new AIUserError("Sign in with an active account to use writing models.");
   }
   return profile;

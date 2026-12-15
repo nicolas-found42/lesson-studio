@@ -2,9 +2,12 @@ import { expect, it, afterEach, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Studio, openDatabase } from "./database";
+import { Studio, openDatabase, videoPath } from "./database";
 import { register, passwordHash, authenticate, newSession, sessionProfile, revoke } from "./auth";
 import { DEFAULT_THEME } from "@/lib/theme";
+import { saveVersion, fetchVersions } from "@/lib/slides-data";
+import { fetchLatestVideo, fetchVideoJob } from "@/lib/video-data";
+import { fetchActivity, logDone, startActivity } from "@/lib/events";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -18,6 +21,15 @@ function setup(file = ":memory:") {
   const { id } = author.addLesson({ title: "Lesson", stage: "idea", idea: null });
   return { db, author, other, id };
 }
+const plan = {
+  title: "Plan",
+  objective: "Learn",
+  sections: [
+    { design: "cover" as const, heading: "Start", points: [], narration: "Hi" },
+    { design: "bullets" as const, heading: "Finish", points: [], narration: "Bye" },
+  ],
+};
+
 it("persists private lessons, preferences and screenshots across restart", () => {
   const dir = mkdtempSync(join(tmpdir(), "studio-"));
   try {
@@ -60,4 +72,73 @@ it("checks passwords and session lifetime, without linking an existing email to 
   db.exec("UPDATE sessions SET expires=0");
   expect(sessionProfile(db, next)).toBeNull();
   db.close();
+});
+
+it("locks edits during a render, allows a retry after interruption and counts successful requests", async () => {
+  const { db, id, author, other } = setup();
+  expect(other.queue(id, 0)).toContain("wasn't found");
+  expect(author.queue(id, 0)).toContain("Video step");
+  expect(await fetchVideoJob(author, id)).toBeNull();
+  author.updateLesson(id, { plan, stage: "video" });
+  author.updateLesson(id, { plan });
+  expect(author.lesson(id)?.plan_rev).toBe(1);
+  db.exec("UPDATE accounts SET daily_render_limit=1");
+  expect(author.queue(id, 0)).toBeNull();
+  expect(author.queue(id, 0)).toContain("already");
+  expect(author.updateLesson(id, { settings: { captions: false } })).toBe(false);
+  expect((await fetchVideoJob(author, id))?.state).toBe("queued");
+  db.exec("UPDATE entries SET created_at='2000'");
+  expect(author.queue(id, 0)).toBeNull();
+  db.exec("UPDATE entries SET body=json_set(body,'$.state','working'),updated_at='2000' WHERE state='queued'");
+  expect(author.queue(id, 0)).toBeNull();
+  db.exec("UPDATE entries SET body=json_set(body,'$.state','done') WHERE state='queued'");
+  expect(author.queue(id, 0)).toContain("limit of 1");
+  expect(author.count("job", Date.now() + 1000)).toBe(0);
+  db.close();
+});
+
+it("keeps approved media private and blocks deleting it", async () => {
+  const { db, id, author, other } = setup();
+  expect(await fetchLatestVideo(author, id, "My lesson")).toBeNull();
+  const key = crypto.randomUUID();
+  db.prepare("INSERT INTO entries (id,owner_id,lesson_id,kind,body,created_at,updated_at) VALUES(?,?,?,'video',?,'2026','2026')").run(
+    key,
+    author.owner,
+    id,
+    JSON.stringify({ storage_path: key + ".mp4", plan_rev: 2, seconds: 32 }),
+  );
+  expect(await fetchLatestVideo(author, id, "My lesson")).toMatchObject({
+    url: "/api/video/" + id + "/" + key,
+    downloadUrl: "/api/video/" + id + "/" + key + "?download=my-lesson.mp4",
+    seconds: 32,
+  });
+  expect(await fetchLatestVideo(other, id, "My lesson")).toBeNull();
+  expect(author.updateLesson(id, { final_video_id: "absent" })).toBe(false);
+  expect(author.updateLesson(id, { final_video_id: key })).toBe(true);
+  expect(author.deleteVideo(id, key)).toBe(false);
+  expect(() => videoPath("../file.mp4")).toThrow();
+  db.close();
+});
+
+it("paginates activity, handles failures and limits version history per lesson", async () => {
+  const { db, id, author, other } = setup();
+  const a = await startActivity(author, id, "idea", "Ideas");
+  expect((await fetchActivity(author, id)).rows[0].state).toBe("working");
+  await a.done("three");
+  const b = await startActivity(author, id, "outline", "Draft");
+  await b.fail("failed");
+  await logDone(author, id, "idea", "Approval");
+  const first = await fetchActivity(author, id, 2);
+  expect(first.more).toBe(true);
+  const last = await fetchActivity(author, id, 2, first.rows[1]);
+  expect(last.more).toBe(false);
+  expect([...first.rows, ...last.rows].map((r) => r.state).sort()).toEqual(["done", "done", "error"]);
+  expect((await fetchActivity(other, id)).rows).toHaveLength(0);
+  for (let i = 0; i < 22; i++) await saveVersion(author, id, String(i), plan.sections);
+  expect(author.entries("version", id, 40)).toHaveLength(20);
+  expect(await fetchVersions(other, id)).toEqual([]);
+  db.close();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  expect((await fetchActivity(author, id)).available).toBe(false);
+  await (await startActivity(author, id, "idea", "Ideas")).done();
 });

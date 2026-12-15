@@ -1,9 +1,9 @@
 import { connection } from "next/server";
-import { createClient, getSession } from "@/lib/supabase/server";
+import { authorStore, getSession } from "@/lib/sqlite/server";
 
 // How many videos a person has made today and this month, from the real records (the job queue and the videos table).
 // A video counts the moment it is queued, working or done, and failed ones don't: the same rule the database uses to
-// enforce the daily limit (request_video in migration 0004), so what you see here is what the limit checks.
+// enforce the daily limit, so what you see here is what the limit checks.
 
 /** Midnight UTC at the start of the day containing `ms`. The daily limit resets then. */
 export const utcDayStart = (ms: number) => {
@@ -42,17 +42,12 @@ export function summarizeUsage(today: number, limit: number, thisMonth: number):
   };
 }
 
-/** The signed-in person's usage, or null when signed out. Never throws: a failed read counts as zero. */
+/** The signed-in person's usage, or null when signed out. */
 export async function loadUsage(): Promise<UsageSummary | null> {
   await connection();
   const { user, profile } = await getSession();
   if (!user) return null;
-  const supabase = await createClient();
+  const store = await authorStore();
   const now = Date.now();
-  const [today, month] = await Promise.all([
-    supabase.from("jobs").select("id", { count: "exact", head: true }).eq("kind", "video").in("state", ["queued", "working", "done"]).gte("created_at", new Date(utcDayStart(now)).toISOString()),
-    supabase.from("videos").select("id", { count: "exact", head: true }).gte("created_at", new Date(utcMonthStart(now)).toISOString()),
-  ]);
-  if (today.error) console.error(`[loadUsage] ${today.error.code} ${today.error.message}`);
-  return summarizeUsage(today.count ?? 0, profile?.daily_render_limit ?? 3, month.count ?? 0);
+  return summarizeUsage(store.count("job",utcDayStart(now)),profile?.daily_render_limit ?? 3,store.count("video",utcMonthStart(now)));
 }

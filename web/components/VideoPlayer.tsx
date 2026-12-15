@@ -1,10 +1,6 @@
 import { Download } from "lucide-react";
 import type { LessonVideo } from "@/lib/video-data";
 
-/**
- * The finished video, played straight from private storage with a link that expires after an hour.
- * A link is created fresh each time the page loads, so an old open tab just needs a reload to play again.
- */
 export default function VideoPlayer({ video }: { video: LessonVideo }) {
   return (
     <div className="grid gap-3">

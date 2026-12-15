@@ -68,13 +68,13 @@ async function LessonDetail({ params, searchParams }: { params: Promise<{ id: st
       );
   } else if (shown === "slides" && row.plan) {
     // Step 3: edit the slides. Editable any time afterwards; videos already made are not changed.
-    const [{ comments, versions }, { templates, ready }] = await Promise.all([loadSlideExtras(row.id), listTemplates()]);
+    const [{ comments, versions }, { templates }] = await Promise.all([loadSlideExtras(row.id), listTemplates()]);
     step = (
       <>
         <LaterWorkNote videoCount={summaries.length} staleCount={staleCount} rendering={rendering} videoHref={hrefFor("video")} />
         <SlidesEditor
           lessonId={row.id} plan={row.plan} durationSec={settings.durationSec} speed={settings.speed} comments={comments} versions={versions}
-          theme={theme} templates={ready ? templates.map((t) => ({ id: t.id, name: t.name })) : null} templateId={settings.templateId ?? null}
+          theme={theme} templates={templates.map((t) => ({ id: t.id, name: t.name }))} templateId={settings.templateId ?? null}
           ahead={stage !== "slides"}
         />
       </>

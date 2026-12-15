@@ -16,12 +16,13 @@ if [ ! -d "$DIR/.git" ]; then
   git clone "$REPO" "$DIR"
 else
   git -C "$DIR" fetch origin main
-  git -C "$DIR" reset --hard origin/main
+  git -C "$DIR" switch main
+  git -C "$DIR" merge --ff-only origin/main
 fi
 
 echo "== Website: install and build"
 cd "$DIR/web"
-set -a; . "$WEB_ENV"; set +a      # the public keys are baked in at build time
+node scripts/preflight.mjs "$WEB_ENV" /etc/lesson-studio/worker.env
 npm ci
 npm run build
 
@@ -30,5 +31,5 @@ echo "== Video maker: Python packages and its browser"
 /opt/venv/bin/playwright install chromium
 
 echo "== Restarting"
-sudo -n systemctl restart lesson-web lesson-worker 2>/dev/null || echo "(Could not restart as this user: run 'sudo systemctl restart lesson-web lesson-worker' as your admin user.)"
+sudo -n systemctl restart lesson-web lesson-worker
 echo "Done."

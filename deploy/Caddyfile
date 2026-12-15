@@ -1,11 +1,3 @@
-# Phase 1 (no domain yet): plain http on the server's IP address. Copy to /etc/caddy/Caddyfile.
-:80 {
-	reverse_proxy 127.0.0.1:3000
+lessons.example.com {
+    reverse_proxy 127.0.0.1:3000
 }
-
-# Phase 2 (once you have a domain pointing at this server): replace the block above with this. Caddy then gets the https
-# certificate by itself.
-#
-# lessons.yourdomain.com {
-# 	reverse_proxy 127.0.0.1:3000
-# }

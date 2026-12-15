@@ -1,4 +1,4 @@
-// Mock data for the dashboard. Replaced by Supabase queries when the backend is built.
+// Dashboard types and example data.
 
 export type StepKey = "idea" | "outline" | "slides" | "video" | "review" | "published";
 

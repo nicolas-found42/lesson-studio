@@ -1,133 +1,112 @@
-"""The worker's connection to Supabase: the database (jobs, lessons, videos) and the file storage (the finished MP4).
-
-It uses the secret `service_role` key, which bypasses the row-level rules, because the worker acts as the server, not as
-any one user. That key must stay on this machine (worker/.env) and never go into the web app or the browser.
-Plain HTTP requests only; every method raises StoreError with a readable message when Supabase refuses.
-"""
+"""SQLite queue shared with the web app. No database lock is held during rendering."""
 from __future__ import annotations
 
+import json
+import shutil
+import sqlite3
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from uuid import uuid4
 
-import httpx
-
-
-class StoreError(RuntimeError):
-    """Supabase refused or couldn't be reached."""
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+StoreError = sqlite3.Error
+SCHEMA = Path(__file__).resolve().parents[2] / "web/lib/sqlite/schema.sql"
 
 
-class SupabaseStore:
-    def __init__(self, url: str, service_key: str, timeout: float = 30.0, transport: httpx.BaseTransport | None = None):
-        headers = {"apikey": service_key}
-        # The older service_role key is a JWT and is also sent as the login token. The newer "sb_secret_..." keys are not JWTs
-        # and must go in the apikey header only (Supabase turns them into the right role itself).
-        if not service_key.startswith("sb_"):
-            headers["Authorization"] = f"Bearer {service_key}"
-        base = url.rstrip("/")
-        self._rest = httpx.Client(base_url=f"{base}/rest/v1", headers=headers, timeout=timeout, transport=transport)
-        self._storage = httpx.Client(base_url=f"{base}/storage/v1", headers=headers, timeout=120.0, transport=transport)
+def timestamp(seconds_ago: int = 0) -> str:
+    moment = datetime.now(timezone.utc) - timedelta(seconds=seconds_ago)
+    return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
-    # ---------- plumbing ----------
 
-    def _call(self, method: str, path: str, *, params: dict | None = None, json: object | None = None, returning: bool = False) -> list[dict]:
-        headers = {"Prefer": "return=representation"} if returning else {}
+class SQLiteStore:
+    def __init__(self, root: Path):
+        self.videos = root / "videos"
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.videos.mkdir(mode=0o700, exist_ok=True)
+        self.db = sqlite3.connect(root / "studio.sqlite")
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(SCHEMA.read_text(encoding="utf-8"))
+
+    def get_lesson(self, lesson_id: str):
+        row = self.db.execute("SELECT body, owner_id FROM lessons WHERE id=?", (lesson_id,)).fetchone()
+        return {**json.loads(row["body"]), "owner_id": row["owner_id"]} if row else None
+
+    def get_template(self, template_id: str):
+        row = self.db.execute("SELECT body, owner_id FROM templates WHERE id=?", (template_id,)).fetchone()
+        return {**json.loads(row["body"]), "owner_id": row["owner_id"]} if row else None
+
+    def download_slide_image(self, path: str):
+        row = self.db.execute("SELECT bytes FROM images WHERE path=?", (path,)).fetchone()
+        return row["bytes"] if row else None
+
+    def claim_next_job(self, job_id: str | None = None):
+        with self.db:
+            row = self.db.execute("""
+                UPDATE entries SET body=json_set(body,'$.state','working','$.message','Starting video'),
+                    updated_at=?
+                WHERE id=(SELECT id FROM entries WHERE kind='job' AND state='queued'
+                    AND (? IS NULL OR id=?) ORDER BY created_at, rowid LIMIT 1)
+                RETURNING id, owner_id, lesson_id, created_at, updated_at
+            """, (timestamp(), job_id, job_id)).fetchone()
+            return dict(row) if row else None
+
+    def fail_stale_jobs(self, seconds: int) -> int:
+        with self.db:
+            return self.db.execute("""
+                UPDATE entries SET body=json_set(body,'$.state','error','$.message','Render interrupted. Try again.'),
+                    updated_at=? WHERE kind='job' AND state='working' AND updated_at<?
+            """, (timestamp(), timestamp(seconds))).rowcount
+
+    def update_job(self, job_id: str, **patch):
+        with self.db:
+            self.db.execute("""
+                UPDATE entries SET body=json_patch(body,?),updated_at=?
+                WHERE id=? AND kind='job' AND state='working'
+            """, (json.dumps(patch), timestamp(), job_id))
+
+    def start_event(self, lesson_id: str, step: str, label: str):
+        key, now = str(uuid4()), timestamp()
+        data = {"step": step, "label": label, "state": "working", "message": None, "finished_at": None}
+        with self.db:
+            self.db.execute("""
+                INSERT INTO entries(id,owner_id,lesson_id,kind,body,created_at,updated_at)
+                SELECT ?,owner_id,id,'event',?,?,? FROM lessons WHERE id=?
+            """, (key, json.dumps(data), now, now, lesson_id))
+        return key
+
+    def update_event(self, event_id: str | None, state: str, message: str):
+        now = timestamp()
+        with self.db:
+            self.db.execute("""
+                UPDATE entries SET body=json_set(body,'$.state',?,'$.message',?,'$.finished_at',?),updated_at=?
+                WHERE id=? AND kind='event'
+            """, (state, message, None if state == "working" else now, now, event_id))
+
+    def finish_video(self, job: dict, result: dict, revision: int, summary: str):
+        key = str(uuid4())
+        path = self.videos / f"{key}.mp4"
+        video = dict(storage_path=path.name, plan_rev=revision, seconds=result["seconds"],
+                     voice=result["voice"], captions=bool(result["captions"]))
+        metrics = dict(video_id=key, seconds=result["seconds"], took=result["took"], stages=result["stages"])
+        done = dict(state="done", progress=1, message=summary, result=metrics)
         try:
-            r = self._rest.request(method, path, params=params, json=json, headers=headers)
-        except httpx.HTTPError as e:
-            raise StoreError(f"Couldn't reach Supabase: {e}") from e
-        if r.status_code >= 400:
-            raise StoreError(f"Supabase said {r.status_code} for {method} {path}: {r.text[:300]}")
-        if returning and r.content:
-            return r.json()
-        return []
-
-    # ---------- jobs ----------
-
-    def claim_next_job(self) -> dict | None:
-        """Take the oldest queued video job, or None. The update only succeeds if the job is still queued, so two workers
-        can never both take it."""
-        rows = self._call("GET", "/jobs", params={"kind": "eq.video", "state": "eq.queued", "order": "created_at.asc", "limit": "1"}, returning=True)
-        if not rows:
-            return None
-        job = rows[0]
-        claimed = self._call(
-            "PATCH", "/jobs", params={"id": f"eq.{job['id']}", "state": "eq.queued"},
-            json={"state": "working", "attempts": (job.get("attempts") or 0) + 1, "progress": 0, "message": "Starting", "updated_at": _now()},
-            returning=True,
-        )
-        return claimed[0] if claimed else None
-
-    def update_job(self, job_id: str, **fields: object) -> None:
-        self._call("PATCH", "/jobs", params={"id": f"eq.{job_id}"}, json={**fields, "updated_at": _now()})
-
-    def fail_stale_jobs(self, older_than_sec: int) -> int:
-        """Jobs left 'working' by a worker that stopped (window closed, PC restarted) are marked failed so nobody waits on them."""
-        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=older_than_sec)).isoformat()
-        rows = self._call(
-            "PATCH", "/jobs", params={"kind": "eq.video", "state": "eq.working", "updated_at": f"lt.{cutoff}"},
-            json={"state": "error", "message": "The video maker stopped before this finished.", "updated_at": _now()}, returning=True,
-        )
-        return len(rows)
-
-    # ---------- lessons, videos, usage ----------
-
-    def get_lesson(self, lesson_id: str) -> dict | None:
-        rows = self._call("GET", "/lessons", params={"id": f"eq.{lesson_id}", "limit": "1"}, returning=True)
-        return rows[0] if rows else None
-
-    def get_template(self, template_id: str) -> dict | None:
-        rows = self._call("GET", "/templates", params={"id": f"eq.{template_id}", "limit": "1"}, returning=True)
-        return rows[0] if rows else None
-
-    def set_stage(self, lesson_id: str, stage: str) -> None:
-        self._call("PATCH", "/lessons", params={"id": f"eq.{lesson_id}"}, json={"stage": stage})
-
-    def insert_video(
-        self, lesson_id: str, owner_id: str, storage_path: str, seconds: float, voice: str, captions: bool, plan_rev: int | None = None,
-    ) -> str:
-        row = {"lesson_id": lesson_id, "owner_id": owner_id, "storage_path": storage_path, "seconds": seconds, "voice": voice, "captions": captions}
-        if plan_rev is not None:  # which version of the slides this video was made from (see migration 0007)
-            row["plan_rev"] = plan_rev
-        rows = self._call("POST", "/videos", returning=True, json=row)
-        return rows[0]["id"]
-
-    def insert_usage(self, user_id: str, video_id: str) -> None:
-        self._call("POST", "/usage_events", json={"user_id": user_id, "kind": "video", "video_id": video_id, "counted": True})
-
-    # ---------- activity log (what the lesson page shows) ----------
-
-    def start_event(self, lesson_id: str, step: str, label: str) -> str | None:
-        rows = self._call("POST", "/lesson_events", json={"lesson_id": lesson_id, "step": step, "label": label, "state": "working"}, returning=True)
-        return rows[0]["id"] if rows else None
-
-    def update_event(self, event_id: str | None, state: str, message: str) -> None:
-        if not event_id:
-            return
-        fields: dict = {"state": state, "message": message}
-        if state != "working":
-            fields["finished_at"] = _now()
-        self._call("PATCH", "/lesson_events", params={"id": f"eq.{event_id}"}, json=fields)
-
-    # ---------- files ----------
-
-    def download_slide_image(self, path: str) -> bytes | None:
-        """A picture from the private `slide-images` bucket (<user id>/<lesson id>/<file>), or None if it isn't there."""
-        try:
-            r = self._storage.get(f"/object/slide-images/{path}")
-        except httpx.HTTPError as e:
-            raise StoreError(f"Couldn't download a slide picture: {e}") from e
-        return r.content if r.status_code == 200 else None
-
-    def upload_video(self, storage_path: str, file_path: str) -> None:
-        """Saves the MP4 in the private `videos` bucket at storage_path (<user id>/<lesson id>/<job id>.mp4)."""
-        with open(file_path, "rb") as f:
-            data = f.read()
-        try:
-            r = self._storage.post(f"/object/videos/{storage_path}", content=data, headers={"Content-Type": "video/mp4", "x-upsert": "true"})
-        except httpx.HTTPError as e:
-            raise StoreError(f"Couldn't upload the video: {e}") from e
-        if r.status_code >= 400:
-            raise StoreError(f"Supabase storage said {r.status_code}: {r.text[:300]}")
+            # The private file only becomes visible through the video row after commit.
+            shutil.copyfile(result["mp4"], path)
+            now = timestamp()
+            with self.db:
+                changed = self.db.execute("""
+                    UPDATE entries SET body=?, updated_at=? WHERE kind='job' AND state='working'
+                    AND id=? AND lesson_id=? AND owner_id=?
+                """, (json.dumps(done), now, job["id"], job["lesson_id"], job["owner_id"]))
+                if not changed.rowcount:
+                    raise StoreError("Job is no longer active")
+                self.db.execute("""
+                    INSERT INTO entries(id,owner_id,lesson_id,kind,body,created_at,updated_at)
+                    VALUES(?,?,?,'video',?,?,?)
+                """, (key, job["owner_id"], job["lesson_id"], json.dumps(video), now, now))
+                self.db.execute("""
+                    UPDATE lessons SET body=json_set(body,'$.stage','review'), updated_at=?
+                    WHERE id=? AND json_extract(body,'$.stage')='video'
+                """, (now, job["lesson_id"]))
+        except Exception:
+            path.unlink(missing_ok=True)
+            raise

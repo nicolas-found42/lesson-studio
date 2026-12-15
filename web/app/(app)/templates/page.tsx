@@ -14,7 +14,7 @@ const COVER = normalizeSection({ design: "cover", heading: "Your brand lesson", 
 const Badge = () => <span className="rounded-full bg-blue px-2.5 py-0.5 text-xs font-semibold text-white">Default for new lessons</span>;
 
 async function Templates() {
-  const { templates, ready, canDefault } = await listTemplates();
+  const { templates } = await listTemplates();
   const anyDefault = templates.some((t) => t.isDefault);
   return (
     <>
@@ -26,27 +26,16 @@ async function Templates() {
         <Link href="/templates/new" className="inline-flex items-center gap-2 rounded-2xl bg-blue px-5 py-3 text-sm font-bold text-white transition hover:bg-blue-deep"><Plus size={18} aria-hidden /> New template</Link>
       </div>
 
-      {!ready && (
-        <p role="status" className="rounded-2xl bg-[#fff2d6] px-4 py-3 text-sm text-[#8e5b00]">
-          Templates aren&apos;t set up yet. Run <code className="font-semibold">supabase/migrations/0005_templates.sql</code> in the Supabase SQL Editor, then reload this page.
-        </p>
-      )}
-      {ready && !canDefault && (
-        <p role="status" className="rounded-2xl bg-[#fff2d6] px-4 py-3 text-sm text-[#8e5b00]">
-          To choose a default template for new lessons, run <code className="font-semibold">supabase/migrations/0006_default_template.sql</code> in the Supabase SQL Editor, then reload this page.
-        </p>
-      )}
-
       <ul className="grid gap-4 sm:grid-cols-2">
         <li className="grid gap-3 rounded-3xl border border-line p-4">
           <div className="overflow-hidden rounded-xl border border-line"><Slide content={COVER} theme={DEFAULT_THEME} /></div>
           <div className="grid gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <p className="font-bold">Found42</p>
-              {!anyDefault && canDefault && <Badge />}
+              {!anyDefault && <Badge />}
             </div>
             <p className="text-xs text-muted">Built in. It can&apos;t be changed, but you can make a copy and edit that.</p>
-            {ready && <TemplateCardActions id="builtin" isDefault={!anyDefault} canDefault={canDefault} />}
+            <TemplateCardActions id="builtin" isDefault={!anyDefault} />
           </div>
         </li>
         {templates.map((t) => (
@@ -59,7 +48,7 @@ async function Templates() {
               </div>
               <p className="text-xs text-muted">{t.source === "pptx" ? "From a PowerPoint" : "Made here"}</p>
               <div className="flex flex-wrap items-start gap-2">
-                <TemplateCardActions id={t.id} isDefault={t.isDefault} canDefault={canDefault} />
+                <TemplateCardActions id={t.id} isDefault={t.isDefault} />
                 <Link href={`/templates/${t.id}`} className="rounded-xl border border-line px-3 py-1.5 text-xs font-semibold transition hover:bg-blue-soft">Edit</Link>
                 <DeleteTemplateButton id={t.id} name={t.name} />
               </div>
@@ -67,7 +56,7 @@ async function Templates() {
           </li>
         ))}
       </ul>
-      {ready && templates.length === 0 && <p className="text-sm text-muted">You haven&apos;t made a template yet. Choose “New template” to set up your brand, import it from a PowerPoint, or make a copy of Found42 to start from.</p>}
+      {templates.length === 0 && <p className="text-sm text-muted">You haven&apos;t made a template yet. Choose “New template” to set up your brand, import it from a PowerPoint, or make a copy of Found42 to start from.</p>}
     </>
   );
 }
