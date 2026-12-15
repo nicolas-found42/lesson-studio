@@ -1,4 +1,4 @@
-# Secrets: never commit. Keys live in web/.env.local and in C:\Users\<you>\.lesson-studio\worker.env
+# Secrets
 .env
 .env.*
 !.env.example
@@ -21,3 +21,8 @@ __pycache__/
 # Operating system files
 .DS_Store
 Thumbs.db
+
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.venv/

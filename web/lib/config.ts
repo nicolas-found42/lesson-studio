@@ -8,3 +8,6 @@ export const requireApproval = () => process.env.REQUIRE_APPROVAL === "true";
 export function activeProfile<T extends { suspended: boolean; approved: boolean }>(profile: T | null): profile is T {
   return !!profile && !profile.suspended && (!requireApproval() || profile.approved);
 }
+
+export const googleEnabled = () =>
+  Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.STUDIO_ORIGIN);
