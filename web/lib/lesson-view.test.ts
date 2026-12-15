@@ -23,9 +23,14 @@ describe("toLesson", () => {
     expect(l.slides).toBe(0);
     expect(l.scriptWords).toBe(0);
     expect(l.summary).toBe("teach feedback");
-    expect(l.voice).toBe("Jenny");
+    expect(l.voice).toBe("Heart");
     expect(l.durationSec).toBe(180);
     expect(l.updatedAt).toBe("1 hour ago");
+  });
+
+  it("uses a local voice for older drafts and respects local selections", () => {
+    expect(toLesson({ ...base, settings: { voice: "en-US-JennyNeural" } }, NOW).voice).toBe("Heart");
+    expect(toLesson({ ...base, settings: { voice: "bm_george" } }, NOW).voice).toBe("George");
   });
 
   it("is stable: the same id always gets the same colour and icon", () => {

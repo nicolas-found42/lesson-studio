@@ -28,11 +28,11 @@ def test_clean_up_removes_the_heavy_files_but_keeps_the_result_and_the_voice_rec
     monkeypatch.delenv("KEEP_WORK", raising=False)
     (tmp_path / "shots").mkdir()
     (tmp_path / "shots" / "state0.png").write_bytes(b"x")
-    for name in ("voices.wav", "music.wav", "video_only.mp4", "lesson.mp4", "captions.srt", "voice1.mp3", "voice1.mp3.json"):
+    for name in ("voices.wav", "music.wav", "video_only.mp4", "lesson.mp4", "captions.srt", "voice1.wav", "voice1.wav.json"):
         (tmp_path / name).write_bytes(b"x")
     clean_up(str(tmp_path))
     left = sorted(p.name for p in tmp_path.iterdir())
-    assert left == ["captions.srt", "lesson.mp4", "voice1.mp3", "voice1.mp3.json"]
+    assert left == ["captions.srt", "lesson.mp4", "voice1.wav", "voice1.wav.json"]
 
 
 def test_clean_up_can_be_switched_off_and_never_fails_on_missing_files(tmp_path, monkeypatch):

@@ -124,7 +124,7 @@ def split_ranges(total: int, parts: int) -> list[tuple[int, int]]:
 
 
 def default_workers() -> int:
-    """How many chunks to draw at once: leave a couple of cores for the encoder, the voice service and the user's PC."""
+    """How many chunks to draw at once: leave a couple of cores for the encoder and the user's PC."""
     return max(1, min(6, (os.cpu_count() or 2) - 2))
 
 
@@ -269,20 +269,20 @@ def draw_video(
     return len(jobs)
 
 
-def mix_audio(video_only: str, mp3s: list[str], voice_starts: list[float], total: float, out_dir: str, out_path: str, tempo: float = 1.0) -> None:
+def mix_audio(video_only: str, recordings: list[str], voice_starts: list[float], total: float, out_dir: str, out_path: str, tempo: float = 1.0) -> None:
     """Each slide's voice at its start time, the music underneath (quieter while someone speaks), joined onto the video."""
     voices = os.path.join(out_dir, "voices.wav")
     inputs: list[str] = []
     chains: list[str] = []
     adjust = f"atempo={tempo}," if tempo != 1 else ""
-    for i, (mp3, vs) in enumerate(zip(mp3s, voice_starts)):
-        inputs += ["-i", mp3]
+    for i, (recording, vs) in enumerate(zip(recordings, voice_starts)):
+        inputs += ["-i", recording]
         ms = int(vs * 1000)
         chains.append(f"[{i}:a]{adjust}adelay={ms}|{ms}[v{i}]")
-    mix = "".join(f"[v{i}]" for i in range(len(mp3s)))
+    mix = "".join(f"[v{i}]" for i in range(len(recordings)))
     subprocess.run(
         [FFMPEG, "-y", "-loglevel", "error", *inputs, "-filter_complex",
-         ";".join(chains) + f";{mix}amix=inputs={len(mp3s)}:normalize=0,apad=whole_dur={total:.2f}[a]",
+         ";".join(chains) + f";{mix}amix=inputs={len(recordings)}:normalize=0,apad=whole_dur={total:.2f}[a]",
          "-map", "[a]", "-ac", "2", "-ar", "48000", voices],
         check=True,
     )

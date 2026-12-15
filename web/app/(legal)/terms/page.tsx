@@ -22,8 +22,7 @@ export default function TermsPage() {
 
       <h2>Your content</h2>
       <p>
-        You keep ownership of the lessons you create. You allow us to store and process them, including sending the text to AI and
-        text-to-speech providers, only to run the service for you.
+        You keep ownership of the lessons you create. You allow us to store and process them, including sending text and screenshots to your configured AI providers, only to run the service for you.
       </p>
 
       <h2>AI-written content</h2>

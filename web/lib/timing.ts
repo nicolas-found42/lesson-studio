@@ -1,3 +1,5 @@
+import { VOICES } from "./voices";
+
 // Length and timing math, ported from Lesson Studio 2.html (lines 186-204 and 311-317).
 // The constants must match Video Gen Pipeline/scripts/render_v2.py so the length meter stays accurate.
 
@@ -5,9 +7,9 @@ export const DURATIONS = [60, 90, 120, 180] as const;
 
 /** Speaking rates measured from finished lessons, per pace. */
 export const SPEEDS = [
-  { id: "slower", label: "Slower", wpm: 142, ttsRate: "-10%" },
-  { id: "normal", label: "Normal", wpm: 158, ttsRate: "+0%" },
-  { id: "faster", label: "Faster", wpm: 174, ttsRate: "+10%" },
+  { id: "slower", label: "Slower", wpm: 142, ttsRate: 0.81 },
+  { id: "normal", label: "Normal", wpm: 158, ttsRate: 0.9 },
+  { id: "faster", label: "Faster", wpm: 174, ttsRate: 0.99 },
 ] as const;
 export type SpeedId = (typeof SPEEDS)[number]["id"];
 
@@ -18,7 +20,7 @@ export const PAUSE = 0.7; // pause after each slide's voice
 export const OUTRO = 3.2; // closing card
 
 export type LessonSettings = { durationSec: number; voice: string; speed: SpeedId; captions: boolean; /** The slide template this lesson uses (a templates row), or none for the built-in look. */ templateId?: string };
-export const DEFAULTS: LessonSettings = { durationSec: 180, voice: "en-US-JennyNeural", speed: "normal", captions: true };
+export const DEFAULTS: LessonSettings = { durationSec: 180, voice: VOICES[0].id, speed: "normal", captions: true };
 
 export const MIN_SECONDS = 30;
 export const MAX_SECONDS = 600;

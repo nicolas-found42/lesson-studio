@@ -7,7 +7,7 @@ import shutil
 import time
 from collections.abc import Callable
 
-from .config import DEFAULT_VOICE, LEAD, OUTRO, PAUSE, PRE, SPEED_RATES, VOICE_FALLBACKS
+from .config import DEFAULT_VOICE, LEAD, OUTRO, PAUSE, PRE, SPEED_RATES, VOICE_IDS
 from .shots import take_shots
 from .states import build_states
 from .timeline import build_timeline, srt
@@ -81,7 +81,9 @@ def make_video(
     validate(plan)
     started = time.time()
     settings = plan.get("settings") or {}
-    voice = voice or settings.get("voice") or DEFAULT_VOICE
+    voice = voice or settings.get("voice")
+    if voice not in VOICE_IDS:
+        voice = DEFAULT_VOICE
     speed = speed or settings.get("speed") or "normal"
     captions_on = settings.get("captions", True) if captions is None else captions
     if speed not in SPEED_RATES:
@@ -109,17 +111,16 @@ def make_video(
     mark("shots")
 
     # 2. record the voice, one file per slide
-    mp3s = [os.path.join(out_dir, f"voice{i}.mp3") for i in range(1, len(sections) + 1)]
-    voices = [voice] + [v for v in VOICE_FALLBACKS if v != voice]
-    used_voice, timings = speak_all(
-        [s["narration"] for s in sections], voices, SPEED_RATES[speed], mp3s,
+    recordings = [os.path.join(out_dir, f"voice{i}.wav") for i in range(1, len(sections) + 1)]
+    timings = speak_all(
+        [s["narration"] for s in sections], voice, SPEED_RATES[speed], recordings,
         on_slide=lambda n, total: report("voice", n / total, f"Recording the voice: slide {n + 1} of {total}"),
     )
     report("voice", 1.0, "Voice recorded")
     mark("voice")
 
     # 3. work out when everything happens
-    durations = [duration(p) for p in mp3s]
+    durations = [duration(p) for p in recordings]
     tempo = narration_tempo(durations, settings.get("durationSec"), speed)
     if tempo != 1:
         durations = [d / tempo for d in durations]
@@ -134,20 +135,20 @@ def make_video(
     # 5. add the sound
     report("audio", 0.0, "Mixing the voice and music")
     out = os.path.join(out_dir, "lesson.mp4")
-    mix_audio(video_only, mp3s, tl.voice_starts, tl.total, out_dir, out, tempo)
+    mix_audio(video_only, recordings, tl.voice_starts, tl.total, out_dir, out, tempo)
     report("audio", 1.0, "Finished")
     mark("audio")
 
     with open(os.path.join(out_dir, "captions.srt"), "w", encoding="utf-8") as f:
         f.write(srt(tl.captions))
     with open(os.path.join(out_dir, "timeline.json"), "w", encoding="utf-8") as f:
-        json.dump({"voice": used_voice, "total": tl.total, "voiceStarts": tl.voice_starts, "tempo": tempo}, f)
+        json.dump({"voice": voice, "total": tl.total, "voiceStarts": tl.voice_starts, "tempo": tempo}, f)
 
     clean_up(out_dir)
 
     return {
         "mp4": out, "seconds": round(duration(out), 1), "bytes": os.path.getsize(out),
-        "voice": used_voice, "captions": captions_on, "took": round(time.time() - started, 1), "parts": parts, "tempo": tempo,
+        "voice": voice, "captions": captions_on, "took": round(time.time() - started, 1), "parts": parts, "tempo": tempo,
         "stages": {
             "photographing": round(marks["shots"] - marks["start"], 1),
             "voice": round(marks["voice"] - marks["shots"], 1),

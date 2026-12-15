@@ -119,9 +119,9 @@ describe("the video job", () => {
   });
 
   it("a failed job shows why, and where to retry", () => {
-    const r = describeLesson({ ...video, job: job({ state: "error", message: "The voice service didn't respond." }) });
+    const r = describeLesson({ ...video, job: job({ state: "error", message: "Local narration failed." }) });
     expect(r.now.kind).toBe("error");
-    expect(r.now.detail).toContain("The voice service didn't respond.");
+    expect(r.now.detail).toContain("Local narration failed.");
     expect(r.now.detail).toContain("Video step");
     expect(r.steps.find((s) => s.key === "video")!.status).toBe("Needs a retry");
   });

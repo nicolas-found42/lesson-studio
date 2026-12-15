@@ -1,11 +1,10 @@
 import Link from "next/link";
-import MakeVideoButton from "@/components/MakeVideoButton";
 import Slide from "@/components/slide/Slide";
 import VideoSettings from "@/components/VideoSettings";
 import type { LessonRow } from "@/lib/lesson-view";
 import { DEFAULTS, fmt, lengths } from "@/lib/timing";
 import type { Theme } from "@/lib/theme";
-import { voiceName } from "@/lib/voices";
+import { renderVoice } from "@/lib/voices";
 
 /**
  * Step 4: choose the voice and captions (saved as you pick), then queue the video. This page is for making a video; the
@@ -25,8 +24,7 @@ export default function VideoStep({
         <p className="text-xs font-semibold uppercase tracking-wider text-muted">Step 4 · Video</p>
         <h2 className="text-2xl font-extrabold">{videoCount > 0 ? "Make another video" : "Choose the voice for your video"}</h2>
         <p className="text-muted">
-          The video will have {sections.length} slides, about {fmt(len.auto)} long, narrated by {voiceName(settings.voice)}
-          {settings.captions ? " with captions" : " without captions"}, with light background music.
+          The video will have {sections.length} slides, about {fmt(len.auto)} long, with light background music.
         </p>
       </div>
 
@@ -38,9 +36,7 @@ export default function VideoStep({
         </p>
       )}
 
-      <VideoSettings lessonId={row.id} voice={settings.voice} captions={settings.captions} />
-
-      <MakeVideoButton lessonId={row.id} busy={busy} />
+      <VideoSettings lessonId={row.id} voice={renderVoice(settings.voice).id} captions={settings.captions} busy={busy} />
 
       <section className="grid gap-3" aria-label="Your slides">
         <div className="flex flex-wrap items-center justify-between gap-2">

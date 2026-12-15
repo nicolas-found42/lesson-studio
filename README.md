@@ -4,11 +4,12 @@ Turn a skill, plugin or brief into an editable lesson, then make a narrated MP4.
 
 ## Quick start
 
-Use Node 24, Python 3.11+ with SQLite 3.38+ and Chrome. From the repository root on macOS or Linux run the following.
+Use Node 24, Python 3.11–3.13 with SQLite 3.38+ and Chrome. From the repository root on macOS or Linux run the following.
 
 ```sh
 python3 -m venv "$HOME/.lesson-studio/venv"
 "$HOME/.lesson-studio/venv/bin/python" -m pip install -r worker/requirements.txt
+(cd worker && "$HOME/.lesson-studio/venv/bin/python" -m render.model)
 cd web
 npm ci
 npm run build
@@ -19,9 +20,13 @@ On Windows, create the virtual environment under %USERPROFILE%\.lesson-studio\ve
 
 Open [Lesson Studio](http://127.0.0.1:3100/signup) and create an account. The launcher starts both processes on the same machine and creates a fresh shared render token on each launch. Stop both with Ctrl+C. Use `npm run dev:local` for live editing. PORT changes the loopback port.
 
+### Local voices
+
+[Kokoro](docs/research/keyless-narration.md) runs on the CPU. Setup downloads and verifies about 142 MB of model files once. Speech then works offline without a key or per-minute charge. Preview any of the eight voices on the Video step without spending a render request. Earlier videos keep their recorded voices. Older drafts default to Heart on the next render.
+
 ### Live providers
 
-Set the following in web/.env.local and supply OPENROUTER_API_KEY in the environment. Restart after changes. With no writing provider selected, sample text is used. Rendering still calls a speech provider.
+Set the following in web/.env.local and supply OPENROUTER_API_KEY in the environment. Restart after changes. With no writing provider selected, sample text is used.
 
 ```dotenv
 AI_PROVIDER=openrouter
@@ -30,7 +35,7 @@ IMAGE_PROVIDER=openrouter
 IMAGE_MODEL=anthropic/claude-haiku-5.5
 ```
 
-This setup sends text and references to DeepSeek, screenshots to Claude and narration text to Microsoft Edge Speech. OpenRouter routes the writing and image requests. See [model selection](web/README.md#writing-model-selection) for per-author overrides.
+This setup sends text and references to DeepSeek and screenshots to Claude. OpenRouter routes the writing and image requests. See [model selection](web/README.md#writing-model-selection) for per-author overrides.
 
 ## Storage and hosting
 
@@ -51,7 +56,7 @@ A good lesson depends on decisions about what to teach, what to show, and what t
 | **Idea** | Describe the topic and choose a direction. You can add pasted source material, Markdown or text files, and supported skill or plugin ZIPs as references. |
 | **Outline & script** | Set the target length and speaking pace. You can add screenshots before writing the outline and confirm any descriptions the app suggests. Review the script and its source-check notes before building slides. |
 | **Slides** | Edit the text, layout, and voiceover. Add pictures or capture a shared tab in a supported browser. Use a [template](#slide-templates) for the visual style, or open **Export** to save a PDF. |
-| **Video** | Choose a voice and whether captions appear on screen. Request a render once the slides are approved. |
+| **Video** | Preview and choose a voice and decide whether captions appear on screen. Request a render once the slides are approved. |
 | **Review** | Watch and compare the renders for this lesson. Videos stay in the library until you delete them. Choose one to approve. |
 | **Published** | Open or download the approved video. Published is the lesson's approval state. The video stays private in the account until you share the downloaded file. |
 

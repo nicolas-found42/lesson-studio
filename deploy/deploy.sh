@@ -29,6 +29,7 @@ npm run build
 echo "== Video maker: Python packages and its browser"
 /opt/venv/bin/pip install -r "$DIR/worker/requirements.txt"
 /opt/venv/bin/playwright install chromium
+(cd "$DIR/worker" && /opt/venv/bin/python -m render.model)
 
 echo "== Restarting"
 sudo -n systemctl restart lesson-web lesson-worker

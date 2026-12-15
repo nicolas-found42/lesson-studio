@@ -19,11 +19,10 @@ ZOOM = 0.035   # slow camera push-in over a slide
 INK = (17, 17, 17)
 CAPTION_HILITE = (255, 96, 96)
 
-# Speaking pace -> how edge-tts is asked to speak. Matches SPEEDS in web/lib/timing.ts.
-SPEED_RATES = {"slower": "-10%", "normal": "+0%", "faster": "+10%"}
-DEFAULT_VOICE = "en-US-JennyNeural"
-# If a voice fails anywhere in the video, the whole video is redone with the next one (a video never mixes voices).
-VOICE_FALLBACKS = ["en-US-BrianNeural", "en-US-JennyNeural", "en-US-GuyNeural"]
+# At 0.9, Heart reads the reference lesson at about 159 words per minute.
+SPEED_RATES = {"slower": 0.81, "normal": 0.9, "faster": 0.99}
+DEFAULT_VOICE = "af_heart"
+VOICE_IDS = {"af_heart", "am_michael", "af_bella", "am_fenrir", "af_sarah", "am_puck", "bf_emma", "bm_george"}
 
 MUSIC_VOLUME = 0.16
 CRF = 21  # video quality: lower is sharper and bigger. 21 keeps small text crisp at a modest file size.
