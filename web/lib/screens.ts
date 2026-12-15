@@ -30,6 +30,14 @@ export type Screen = {
 
 const clean = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
+function validBox(value: unknown): value is Box {
+  if (!value || typeof value !== "object" || !("x" in value && "y" in value && "w" in value && "h" in value)) return false;
+  const { x, y, w, h } = value;
+  const fraction = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 1;
+  return fraction(x) && fraction(y) && fraction(w) && fraction(h) &&
+    w > 0.005 && h > 0.005 && x + w <= 1.001 && y + h <= 1.001;
+}
+
 /** Anything (saved data, a form field) turned into a safe list: only pictures from our own storage, bounded text, at most six. */
 export function normalizeScreens(raw: unknown): Screen[] {
   if (!Array.isArray(raw)) return [];
@@ -46,10 +54,7 @@ export function normalizeScreens(raw: unknown): Screen[] {
     if (note) s.note = note;
     if (shows) s.shows = shows;
     if (click) s.click = click;
-    const b = o.box as Partial<Box> | undefined;
-    if (b && [b.x, b.y, b.w, b.h].every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1) && (b.w as number) > 0.005 && (b.h as number) > 0.005 && (b.x as number) + (b.w as number) <= 1.001 && (b.y as number) + (b.h as number) <= 1.001) {
-      s.box = { x: b.x as number, y: b.y as number, w: b.w as number, h: b.h as number };
-    }
+    if (validBox(o.box)) s.box = { x: o.box.x, y: o.box.y, w: o.box.w, h: o.box.h };
     if (o.ok === true) s.ok = true;
     out.push(s);
     if (out.length >= MAX_SCREENS) break;
@@ -94,9 +99,12 @@ const CAPTION_BOX = { x: 80, y: 430, w: 800, h: 64 };
 export function attachScreens<S extends SectionLike>(sections: S[], screens: Screen[]): { sections: S[]; unused: number[] } {
   const used = new Set<number>();
   const out = sections.map((s, index) => {
-    const { screen, caption, ...rest } = s;
+    const { screen, caption } = s;
+    const rest = { ...s };
+    delete rest.screen;
+    delete rest.caption;
     const sc = screen ? screens[screen - 1] : undefined;
-    if (!screen || !sc || used.has(screen) || index === 0) return rest as unknown as S; // never on the opening slide, or twice
+    if (!screen || !sc || used.has(screen) || index === 0) return rest; // never on the opening slide, or twice
     used.add(screen);
     const taken = (rest.extras ?? []).map((e) => e.id);
     const base = imageExtra(sc.src, sc.w, sc.h, sc.shows || sc.note || "Screenshot", taken);
@@ -107,7 +115,7 @@ export function attachScreens<S extends SectionLike>(sections: S[], screens: Scr
     // One sentence under the picture, so the slide teaches on its own: what to do here and why.
     const words = (caption ?? "").replace(/\s+/g, " ").trim().slice(0, 160);
     const text: Extra | null = words ? { ...newExtra("text", [...taken, picture.id, ...(arrow ? [arrow.id] : [])]), ...CAPTION_BOX, text: words } : null;
-    let next = { ...rest, design: "bullets", points: [] as string[], extras: [...(rest.extras ?? []), picture, ...(arrow ? [arrow] : []), ...(text ? [text] : [])] } as S;
+    let next = { ...rest, design: "bullets", points: [] as string[], extras: [...(rest.extras ?? []), picture, ...(arrow ? [arrow] : []), ...(text ? [text] : [])] };
     if (arrow && sc.box) next = placeOnTarget(next, picture.id, arrow.id, sc.box, sc.w / sc.h, false, PICTURE_AREA);
     return next;
   });

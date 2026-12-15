@@ -64,6 +64,6 @@ describe("Claude knowledge and step order", () => {
   it("asks for a caption on each screen and keeps it, bounded", () => {
     expect(planPrompt({ ...input, screens })).toContain('"caption": one sentence');
     expect(normalizeSection({ design: "bullets", heading: "h", screen: 1, caption: `  Open   Plugins. ${"x".repeat(300)}` }).caption!.length).toBe(160);
-    expect(normalizePlan({ sections: [], order_why: "Find it first." }, "t")?.orderWhy).toBe("Find it first.");
+    expect(normalizePlan({ sections: [{ heading: "Find it" }], order_why: "Find it first." }, "t")?.orderWhy).toBe("Find it first.");
   });
 });

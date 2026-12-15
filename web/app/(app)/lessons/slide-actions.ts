@@ -95,7 +95,7 @@ export async function askForChange(lessonId: string, slideIndex: number, instruc
     const writer = await writingProvider(row.id);
     modelLabel = writer.label;
     revised = await reviseSlide(writer.ai, {
-      section, instruction: text, selectedText: selected || undefined, lessonTitle: row.title,
+      section, sources: row.idea?.sources, instruction: text, selectedText: selected || undefined, lessonTitle: row.title,
       narrationWords: Math.round(targetWords(settings, n) / n),
     });
   } catch (e) {
@@ -120,11 +120,19 @@ export async function askForChange(lessonId: string, slideIndex: number, instruc
     return { error: "Nothing needed to change. Try describing the change differently." };
   }
 
-  await supabase.from("slide_comments").update({ patch: proposal }).eq("id", comment.id);
+  const { error: patchError } = await supabase.from("slide_comments").update({ patch: proposal }).eq("id", comment.id).select("id").single();
+  if (patchError) {
+    await drop();
+    const error = "Couldn't save the suggestion. Try again.";
+    await activity.fail(error);
+    return { error };
+  }
   await activity.done(`Suggestion ready in ${seconds(started)} s · ${modelLabel}. Accept or dismiss it.`);
   revalidatePath(`/lessons/${row.id}`);
   return { comments: await fetchComments(supabase, row.id) };
 }
+
+const versionError = { error: "Couldn't save a copy to version history. Your slides haven't changed. Try again." };
 
 /** Accept or dismiss a proposed change. Accepting saves the old slides as a version first, so it can be undone. */
 export async function resolveChange(lessonId: string, commentId: string, accept: boolean): Promise<SlidesResult> {
@@ -137,7 +145,8 @@ export async function resolveChange(lessonId: string, commentId: string, accept:
   if (!comment || comment.status !== "open") return { error: "That suggestion was already handled." };
 
   if (!accept) {
-    await supabase.from("slide_comments").update({ status: "dismissed" }).eq("id", comment.id);
+    const { error } = await supabase.from("slide_comments").update({ status: "dismissed" }).eq("id", comment.id);
+    if (error) return { error: "Couldn’t dismiss the suggestion. Try again." };
     await logDone(supabase, row.id, "slides", `Dismissed a suggestion for slide ${comment.slide_index + 1}`);
     revalidatePath(`/lessons/${row.id}`);
     return { comments: await fetchComments(supabase, row.id) };
@@ -146,11 +155,15 @@ export async function resolveChange(lessonId: string, commentId: string, accept:
   const current = row.plan.sections[comment.slide_index];
   if (!current || !comment.patch) return { error: "That slide no longer exists." };
 
-  await saveVersion(supabase, row.id, `Before: ${comment.body.slice(0, 50)}`, row.plan.sections);
-  const sections = row.plan.sections.map((s, i) => (i === comment.slide_index ? applyRevision(s, normalizeSection(comment.patch as unknown as Record<string, unknown>)) : s));
+  if (!await saveVersion(supabase, row.id, `Before: ${comment.body.slice(0, 50)}`, row.plan.sections)) {
+    return versionError;
+  }
+  const sections = [...row.plan.sections];
+  sections[comment.slide_index] = applyRevision(current, normalizeSection(comment.patch));
   const error = await setSections(supabase, row, sections);
   if (error) return { error };
-  await supabase.from("slide_comments").update({ status: "applied" }).eq("id", comment.id);
+  const applied = await supabase.from("slide_comments").update({ status: "applied" }).eq("id", comment.id);
+  if (applied.error) return { sections, error: "The slide was saved. Dismiss the suggestion to close it." };
   await logDone(supabase, row.id, "slides", `Applied a suggestion to slide ${comment.slide_index + 1}`, "The earlier version is saved in Version history.");
   revalidatePath(`/lessons/${row.id}`);
   return { sections, comments: await fetchComments(supabase, row.id), versions: await fetchVersions(supabase, row.id) };
@@ -166,7 +179,9 @@ export async function restoreVersion(lessonId: string, versionId: string): Promi
   const restored = cleanSections((data as { snapshot?: { sections?: unknown } } | null)?.snapshot?.sections, row.title);
   if (!restored) return { error: "That version couldn't be restored." };
 
-  await saveVersion(supabase, row.id, "Before restoring an earlier version", row.plan.sections);
+  if (!await saveVersion(supabase, row.id, "Before restoring an earlier version", row.plan.sections)) {
+    return versionError;
+  }
   const error = await setSections(supabase, row, restored);
   if (error) return { error };
   await logDone(supabase, row.id, "slides", "Restored an earlier version", "Your previous slides are saved in Version history.");
@@ -180,15 +195,18 @@ export async function approveSlides(_prev: FormState, fd: FormData): Promise<For
   if ("error" in found) return found;
   const { row, supabase } = found;
 
-  let sections = row.plan.sections;
   const raw = String(fd.get("sections") ?? "");
+  let sections: Section[] | null = null;
   if (raw && raw.length <= MAX_CHARS) {
-    try { sections = cleanSections(JSON.parse(raw), row.title) ?? sections; } catch { /* keep the saved slides */ }
+    try { sections = cleanSections(JSON.parse(raw), row.title); } catch { return { error: "Couldn't read your slides." }; }
   }
+  if (!sections) return { error: "Couldn't read all your slides. Check the length and try again." };
   const problems = approvalProblems({ ...row.plan, sections });
   if (problems.length) return { error: problems.join(" ") };
 
-  await saveVersion(supabase, row.id, "Approved slides", sections);
+  if (!await saveVersion(supabase, row.id, "Approved slides", sections)) {
+    return versionError;
+  }
   const { error } = await supabase.from("lessons").update({ stage: advanceStage(row.stage, "video"), plan: { ...row.plan, sections } }).eq("id", row.id);
   if (error) {
     console.error(`[approveSlides] ${error.code} ${error.message}`);
