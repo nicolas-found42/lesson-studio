@@ -151,7 +151,7 @@ export function clampPlan(plan: Plan): Plan {
 // ---------- the "please fix this" message ----------
 
 export function repairPrompt(original: string, previous: unknown, problems: string[]): string {
-  const prev = typeof previous === "string" ? previous : JSON.stringify(previous);
+  const prev = typeof previous === "string" ? previous : JSON.stringify(previous) ?? "";
   return `${original}
 
 Your previous answer was:

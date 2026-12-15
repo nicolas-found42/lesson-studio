@@ -88,8 +88,7 @@ export function openAICompatibleProvider(cfg: Config): AIProvider {
     const text = (choice?.message?.content ?? "").replace(/<think>[\s\S]*?<\/think>/gi, "");
     const json = extractJson(text);
     if (json === undefined) {
-      // Server log only: shows what a malformed answer looked like, so a pattern can be spotted.
-      console.warn(`[ai] ${req.kind} ${cfg.name}/${cfg.model} returned invalid JSON (${text.length} chars). Starts: ${JSON.stringify(text.slice(0, 100))} Ends: ${JSON.stringify(text.slice(-100))}`);
+      console.warn(`[ai] ${req.kind} ${cfg.name}/${cfg.model} returned invalid JSON (${text.length} chars)`);
       throw new BadOutput("The AI's answer wasn't valid JSON.");
     }
     return unwrapItems(json);

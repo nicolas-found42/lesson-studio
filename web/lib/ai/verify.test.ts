@@ -23,7 +23,9 @@ describe("parseClaims", () => {
     const raw = { problems: [{ slide: 2, claim: "  a   test you can run ", why: "Not in sources." }, { slide: 99, claim: "x" }, { slide: 3 }, "junk", { slide: "4", claim: "ok", why: "" }] };
     expect(parseClaims(raw, 5)).toEqual([{ slide: 2, claim: "a test you can run", why: "Not in sources." }, { slide: 4, claim: "ok", why: "" }]);
     expect(parseClaims(Array.from({ length: 20 }, () => ({ slide: 1, claim: "c" })), 5)).toHaveLength(8);
-    expect(parseClaims("nope", 5)).toEqual([]);
+    expect(() => parseClaims("nope", 5)).toThrow();
+    expect(() => parseClaims({ problems: [{ slide: 90, claim: "x" }] }, 5)).toThrow();
+    expect(parseClaims({ problems: [] }, 5)).toEqual([]);
   });
   it("accepts a bare list too", () => {
     expect(parseClaims([{ slide: 1, claim: "c", why: "w" }], 2)).toHaveLength(1);

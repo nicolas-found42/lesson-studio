@@ -19,6 +19,7 @@ export type IdeaState = {
 };
 
 export type LessonRow = {
+  owner_id?: string;
   id: string;
   title: string;
   stage: StepKey;

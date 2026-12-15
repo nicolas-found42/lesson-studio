@@ -1,5 +1,5 @@
 // The second check. A different AI call reads the finished lesson next to everything the author actually gave (references, confirmed
-// screens, their own words) and lists each specific claim the lesson makes that none of it says. The writer never checks its own work.
+// screens, their own words) and lists each specific claim the lesson makes that none of it says. The check is a separate request.
 import { screensBlock, type Screen } from "@/lib/screens";
 
 export type Claim = { slide: number; claim: string; why: string };
@@ -28,7 +28,7 @@ ${(author ?? "").trim() || "(none)"}
 THE LESSON:
 ${slides.map(slideText).join("\n\n")}
 
-List every specific claim in the lesson that NONE of the sources says or clearly implies. Count these: a fact about how the tool works or what a setting, button or mode does; a requirement or prerequisite; an example, number or name; a description of what a result contains or means; a step the sources don't show.
+List every specific claim in the lesson that NONE of the sources says or clearly implies. Count these: a fact about how the tool works or what a setting, button or mode does; a requirement or prerequisite; an example, number or name; an inaccurate skill description or a module keyword that implies an unsupported capability; a description of what a result contains or means; a step the sources don't show.
 Do not list: the order of steps; plain connecting words; the lesson restating a source in other words; encouragement; the hook's opening question.
 For each give "slide" (its number), "claim" (the lesson's own words, max 15), and "why" (max 12 words: what is missing from the sources). At most 8, the most important first. If everything is supported, return an empty list.
 
@@ -38,7 +38,7 @@ Reply with only JSON: {"problems": [{"slide": 2, "claim": "...", "why": "..."}]}
 /** The AI's answer, made safe: real slide numbers, short text, at most 8. */
 export function parseClaims(raw: unknown, slideCount: number): Claim[] {
   const list = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as { problems?: unknown }).problems : raw;
-  if (!Array.isArray(list)) return [];
+  if (!Array.isArray(list)) throw new Error("Missing fact-check results");
   const out: Claim[] = [];
   for (const r of list) {
     if (!r || typeof r !== "object") continue;
@@ -50,6 +50,7 @@ export function parseClaims(raw: unknown, slideCount: number): Claim[] {
     out.push({ slide, claim, why });
     if (out.length >= 8) break;
   }
+  if (list.length && !out.length) throw new Error("Unreadable fact-check results");
   return out;
 }
 

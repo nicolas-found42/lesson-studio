@@ -16,13 +16,14 @@ const box = "rounded-2xl border border-line bg-white p-4 font-normal outline-non
 export default function NewLessonForm({ compact = false, submitLabel = "Suggest ideas" }: { compact?: boolean; submitLabel?: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(createLesson, null);
   useReportLessonWork(pending, "idea", "Writing lesson ideas");
+  const [reading, setReading] = useState(false);
   const [prompt, setPrompt] = useState("");
   const promptBox = useRef<HTMLTextAreaElement>(null);
 
   const sources = (
     <div className="grid gap-2 text-sm font-semibold">
       <span>References <span className="font-normal text-muted">(optional)</span></span>
-      <ReferencesField disabled={pending} />
+      <ReferencesField onBusy={setReading} disabled={pending} />
     </div>
   );
 
@@ -61,7 +62,7 @@ export default function NewLessonForm({ compact = false, submitLabel = "Suggest 
       {state?.error && <p role="alert" className="rounded-2xl bg-[#fde8e6] px-4 py-3 text-sm text-[#b0281f]">{state.error}</p>}
 
       <div>
-        <SubmitButton pending={pending} pendingText="Thinking up ideas…">{submitLabel}</SubmitButton>
+        <SubmitButton disabled={reading} pending={pending} pendingText="Thinking up ideas…">{submitLabel}</SubmitButton>
       </div>
     </form>
   );

@@ -1,8 +1,9 @@
 "use client";
 
+import { SaveStatus, useAutosave } from "./useAutosave";
 import { useReportLessonWork } from "./LessonWork";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { approveOutline, savePlan, writeOutline, type FormState } from "@/app/(app)/lessons/actions";
 import LengthPace from "@/components/LengthPace";
 import SubmitButton from "@/components/SubmitButton";
@@ -23,8 +24,7 @@ export default function OutlineEditor({
   const nextId = useRef(plan.sections.length);
   const [durationSec, setDuration] = useState(d0);
   const [speed, setSpeed] = useState<SpeedId>(s0);
-  const [save, setSave] = useState<"saved" | "saving" | "error">("saved");
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const save = useAutosave(lessonId, draft, savePlan);
   const [rewriteState, rewrite, rewriting] = useActionState<FormState, FormData>(writeOutline, null);
   const [askState, ask, asking] = useActionState<FormState, FormData>(writeOutline, null);
   const [keepState, keepMine, keeping] = useActionState<FormState, FormData>(writeOutline, null);
@@ -34,31 +34,16 @@ export default function OutlineEditor({
   const reordered = draft.assumptions?.find((a) => a.startsWith(REORDER_PREFIX));
   const guesses = (draft.assumptions ?? []).filter((a) => a !== reordered);
 
-  // Autosave 0.7 s after the last edit.
-  const lastSaved = useRef(JSON.stringify(plan));
-  useEffect(() => {
-    const json = JSON.stringify(draft);
-    if (json === lastSaved.current) return;
-    const timer = setTimeout(async () => {
-      setSave("saving");
-      const res = await savePlan(lessonId, draft);
-      if (res?.error) { setSave("error"); setSaveError(res.error); }
-      else { lastSaved.current = json; setSave("saved"); setSaveError(null); }
-    }, 700);
-    return () => clearTimeout(timer);
-  }, [draft, lessonId]);
-
   const st = { durationSec: d0, speed: s0 }; // the length this outline was written for
   const meter = meterState(draft.sections, st);
   const codes = slideTimecodes(draft.sections, st.speed);
-  const draftJson = JSON.stringify(draft);
   const patch = (i: number, p: Partial<Section>) => setDraft((d) => withSection(d, i, p));
   // Fields every button sends: the lesson, the editor's current text, and the length and pace to write for.
   // `pending` = use the length controls as they are now (only "rewrite to fit" does); otherwise the saved length.
   const hidden = (note?: string, settings = true, pending = false) => (
     <>
       <input type="hidden" name="lessonId" value={lessonId} />
-      <input type="hidden" name="draft" value={draftJson} />
+      <input type="hidden" name="draft" value={save.json} />
       {settings && <><input type="hidden" name="durationSec" value={pending ? durationSec : d0} /><input type="hidden" name="speed" value={pending ? speed : s0} /></>}
       {note && <input type="hidden" name="note" value={note} />}
     </>
@@ -72,9 +57,7 @@ export default function OutlineEditor({
         <p className="text-muted">Each block is one slide. Change anything. Edits save as you type.</p>
         <p className="text-sm text-muted">
           {fmt(d0)} · {s0} pace ·{" "}
-          <span role="status" className={save === "error" ? "font-semibold text-[#b0281f]" : ""}>
-            {save === "saving" ? "Saving…" : save === "error" ? (saveError ?? "Couldn't save. Check your connection.") : "All changes saved"}
-          </span>
+          <SaveStatus {...save} />
         </p>
       </div>
 
@@ -89,7 +72,7 @@ export default function OutlineEditor({
           <strong>Your screenshots are in a different order</strong>
           <span>{reordered.replace(/^I reordered your screenshots: /, "Reordered: ")}</span>
           {errBox(keepState)}
-          <div><SubmitButton variant="ghost" pending={keeping} pendingText="Writing again…" disabled={busy}>Use my order instead</SubmitButton></div>
+          <div><SubmitButton variant="ghost" pending={keeping} pendingText="Writing again…" disabled={busy || save.dirty}>Use my order instead</SubmitButton></div>
         </form>
       )}
 
@@ -156,7 +139,7 @@ export default function OutlineEditor({
           {hidden("Rewrite to fit the new length and pace. Keep the content and order.", true, true)}
           <LengthPace durationSec={durationSec} speed={speed} onDuration={setDuration} onSpeed={setSpeed} disabled={busy} />
           {errBox(rewriteState)}
-          <div><SubmitButton variant="ghost" pending={rewriting} pendingText="Rewriting…" disabled={busy}>Rewrite the outline to fit</SubmitButton></div>
+          <div><SubmitButton variant="ghost" pending={rewriting} pendingText="Rewriting…" disabled={busy || save.dirty}>Rewrite the outline to fit</SubmitButton></div>
         </form>
       </details>
 
@@ -173,7 +156,7 @@ export default function OutlineEditor({
             <textarea name="note" rows={2} maxLength={1500} required disabled={busy} placeholder="Example: Use a real workplace example in slide 2" className={input} />
           </label>
           {errBox(askState)}
-          <div><SubmitButton variant="ghost" pending={asking} pendingText="Rewriting…" disabled={busy}>Rewrite</SubmitButton></div>
+          <div><SubmitButton variant="ghost" pending={asking} pendingText="Rewriting…" disabled={busy || save.dirty}>Rewrite</SubmitButton></div>
         </form>
       </details>
 
@@ -182,7 +165,7 @@ export default function OutlineEditor({
           {hidden(undefined, false)}
           {errBox(approveState)}
           <div className="flex justify-end">
-            <SubmitButton pending={approving} pendingText="Approving…" disabled={busy || save === "saving"}>Approve and build slides</SubmitButton>
+            <SubmitButton pending={approving} pendingText="Approving…" disabled={busy || save.dirty}>Approve and build slides</SubmitButton>
           </div>
         </form>
       )}
