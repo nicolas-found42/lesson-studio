@@ -108,7 +108,13 @@ const PRESETS: Record<string, { label: string; baseUrl: string; model?: string; 
 };
 
 export function imageProvider(): AIProvider {
-  return process.env.IMAGE_PROVIDER === "anthropic" ? getProvider("anthropic") : getProvider();
+  if (process.env.IMAGE_PROVIDER === "openrouter") {
+    const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+    if (!apiKey) throw new AIUserError("The screenshot model needs an OpenRouter key.");
+    return openAICompatibleProvider({name:"openrouter",baseUrl:PRESETS.openrouter.baseUrl!,apiKey,
+      model:process.env.IMAGE_MODEL?.trim() || "anthropic/claude-haiku-5.5"});
+  }
+  return getProvider(process.env.IMAGE_PROVIDER);
 }
 
 export function getProvider(provider?: string): AIProvider {

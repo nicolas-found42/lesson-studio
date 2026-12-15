@@ -1,13 +1,5 @@
-/**
- * Turns what the database says when "Make the video" is refused into a sentence the user can act on.
- * The rules live in the database function request_video (0004_video_jobs.sql), which raises short codes.
- */
 export function videoRequestMessage(error: { code?: string; message?: string }): string {
   const text = error.message ?? "";
-  // PGRST202: the function doesn't exist, i.e. 0004_video_jobs.sql hasn't been run.
-  if (error.code === "PGRST202" || /could not find the function/i.test(text)) {
-    return "The video queue isn't set up yet. Run supabase/migrations/0004_video_jobs.sql in the Supabase SQL Editor, then try again.";
-  }
   const daily = text.match(/daily_limit:(\d+)/);
   if (daily) {
     const n = Number(daily[1]);

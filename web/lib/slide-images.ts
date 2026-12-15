@@ -1,7 +1,3 @@
-// Pictures a person adds to a slide (screenshots, mostly). Kept in a private storage bucket, in a folder named for the
-// person, and shown through the app at /api/slide-image/<person>/<lesson>/<name>. Pure helpers here, tested.
-
-export const BUCKET = "slide-images";
 /** The browser shrinks pictures before sending, so this is a safety limit, not the normal size. */
 export const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 export const IMAGE_TYPES = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" } as const;
@@ -25,7 +21,7 @@ export function newImageName(random: () => number = Math.random): string {
   return s.slice(0, 12);
 }
 
-/** The storage path inside the bucket. */
+/** SQLite image key shared with the renderer. */
 export const storagePath = (userId: string, lessonId: string, name: string, ext: ImageExt) => `${userId}/${lessonId}/${name}.${ext}`;
 
 /** The address the app serves a stored picture at (this is what a slide keeps). */

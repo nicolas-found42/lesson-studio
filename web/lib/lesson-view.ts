@@ -30,9 +30,9 @@ export type LessonRow = {
   slides: Record<string, unknown> | null;
   created_at: string;
   updated_at: string;
-  /** Counts changes to the script and slides (migration 0007). Absent until that is run. */
+  /** Counts changes to the script and slides. */
   plan_rev?: number | null;
-  /** The approved video (migration 0007). */
+  /** The approved video. */
   final_video_id?: string | null;
 };
 

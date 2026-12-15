@@ -10,7 +10,7 @@ export default function AuthPreview() {
         <div className="mb-7 flex items-center gap-2 text-lg font-extrabold">
           <span className="h-3 w-3 rounded-full bg-blue" aria-hidden /> Lesson Studio
         </div>
-        <AuthForm mode="signup" notice="Google sign-in didn't finish. Please try again." />
+        <AuthForm google mode="signup" notice="Google sign-in didn't finish. Please try again." />
       </div>
     </main>
   );

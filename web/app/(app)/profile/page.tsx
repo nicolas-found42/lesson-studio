@@ -8,7 +8,7 @@ import { normalizeSection } from "@/lib/ai/prompts";
 import { listTemplates } from "@/lib/templates";
 import { DEFAULT_THEME } from "@/lib/theme";
 import { loadUsage } from "@/lib/usage";
-import { displayName, getSession } from "@/lib/supabase/server";
+import { displayName, getSession } from "@/lib/sqlite/server";
 
 const COVER = normalizeSection({ design: "cover", heading: "Your brand lesson", points: ["A short subtitle"], narration: "" });
 
@@ -42,7 +42,6 @@ async function Account() {
           <h1 className="text-2xl font-extrabold [overflow-wrap:anywhere]">{name}</h1>
           <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
             <span className="[overflow-wrap:anywhere]">{user?.email}</span>
-            {profile?.is_admin && <span className="rounded-full bg-blue-soft px-2.5 py-0.5 text-xs font-semibold text-blue">Admin</span>}
           </p>
         </div>
       </div>

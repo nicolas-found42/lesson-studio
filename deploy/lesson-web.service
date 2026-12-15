@@ -5,6 +5,7 @@ Wants=network-online.target
 
 [Service]
 User=lesson
+UMask=0077
 WorkingDirectory=/opt/lesson-studio/web
 EnvironmentFile=/etc/lesson-studio/web.env
 Environment=NODE_ENV=production

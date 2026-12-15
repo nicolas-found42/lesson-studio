@@ -22,7 +22,7 @@ function GoogleMark() {
  * The sign-in page: Log in and Sign up as two tabs, "Continue with Google" first (one click, no password to invent),
  * then email and password. Both ways end in the same kind of account.
  */
-export default function AuthForm({ mode, inviteOnly = false, notice = null }: { mode: "login" | "signup"; inviteOnly?: boolean; notice?: string | null }) {
+export default function AuthForm({ google, mode, inviteOnly = false, notice = null }: { google: boolean; mode: "login" | "signup"; inviteOnly?: boolean; notice?: string | null }) {
   const [state, action, pending] = useActionState<AuthState, FormData>(mode === "login" ? login : signup, null);
   const [googleState, googleAction, googlePending] = useActionState<AuthState, FormData>(signInWithGoogle, null);
   const [show, setShow] = useState(false);
@@ -58,6 +58,7 @@ export default function AuthForm({ mode, inviteOnly = false, notice = null }: { 
 
       {notice && <p role="alert" className="rounded-2xl bg-[#fff2d6] px-4 py-3 text-sm text-[#8e5b00]">{notice}</p>}
 
+      {google && <>
       <form action={googleAction} className="grid gap-2">
         <button
           type="submit" disabled={busy}
@@ -72,6 +73,7 @@ export default function AuthForm({ mode, inviteOnly = false, notice = null }: { 
         <span className="h-px flex-1 bg-line" /> or use your email <span className="h-px flex-1 bg-line" />
       </div>
 
+      </>}
       <form action={action} className="grid gap-4">
         {!isLogin && (
           <label className="grid gap-1.5 text-sm font-semibold">
