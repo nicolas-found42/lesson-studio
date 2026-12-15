@@ -17,7 +17,8 @@ Pause any automatic deployment of main to the previous web host first. This bran
 node scripts/preflight.mjs /etc/lesson-studio/web.env /etc/lesson-studio/worker.env
 npm ci
 npm run build
-/opt/venv/bin/pip install -r ../worker/requirements.txt
+/opt/venv/bin/pip install -r ../worker/requirements.txt ../worker/fastframes
+/opt/venv/bin/python -c "import lesson_frames"
 /opt/venv/bin/playwright install chromium
 (cd ../worker && /opt/venv/bin/python -m render.model)
 ```

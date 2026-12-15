@@ -27,7 +27,8 @@ npm ci
 npm run build
 
 echo "== Video maker: Python packages and its browser"
-/opt/venv/bin/pip install -r "$DIR/worker/requirements.txt"
+/opt/venv/bin/pip install -r "$DIR/worker/requirements.txt" "$DIR/worker/fastframes"
+/opt/venv/bin/python -c "import lesson_frames"
 /opt/venv/bin/playwright install chromium
 (cd "$DIR/worker" && /opt/venv/bin/python -m render.model)
 

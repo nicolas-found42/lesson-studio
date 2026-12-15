@@ -1,0 +1,11 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lesson-frames"
+version = "1.0.0"
+license-files = ["LICENSE.pillow"]
+
+[tool.setuptools]
+ext-modules = [{ name = "lesson_frames", sources = ["frames.c"], optional = true }]
