@@ -73,6 +73,7 @@ export default function ExportView({ lessonId, title, sections, theme }: { lesso
           <button type="button" onClick={() => void downloadPptx()} disabled={busy} className="rounded-2xl border border-line bg-white px-5 py-2.5 font-bold transition hover:bg-blue-soft disabled:cursor-not-allowed disabled:opacity-60">
             {busy ? "Making the file…" : "Download PowerPoint (.pptx)"}
           </button>
+          <a href={`/api/handout/${lessonId}`} className="rounded-2xl border border-line px-5 py-2.5 font-bold hover:bg-blue-soft">Download how-to guide</a>
           <a href={`/lessons/${lessonId}?step=slides`} className="text-sm font-semibold text-blue underline">Back to the slides</a>
         </div>
         <p className="text-sm text-muted">

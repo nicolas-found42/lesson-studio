@@ -112,7 +112,7 @@ export function describeLesson({ stage, hasProposals, hasPlan, activities, nowMs
     now = { kind: "working", step: run.activity.step, title: `${run.activity.label}…`, detail: `Started ${fmtAge(run.ageSec)} ago. You can leave this page. The result will appear here when the work finishes.` };
   } else if (run && run.activity.step === stage) {
     now = { kind: "stalled", step: run.activity.step, title: `No recent update · ${run.activity.label}`, detail: `The last update was ${fmtAge(run.ageSec)} ago. Check the result before you try this step again.` };
-  } else if (newest?.state === "error" && newest.step === stage) {
+  } else if (newest?.state === "error" && newest.step === stage && !(stage === "video" && job?.state === "done")) {
     now = { kind: "error", title: `Could not finish · ${newest.label}`, detail: newest.message || "Open this step to try again." };
   } else if (!isBuilt(stage, built)) {
     const label = STEPS.find((s) => s.key === stage)?.label ?? stage;

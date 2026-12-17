@@ -1,8 +1,6 @@
-import type { Studio } from "@/lib/sqlite/database";
+import { KEEP_VERSIONS, type Studio } from "@/lib/sqlite/database";
 import type { Section } from "@/lib/ai/prompts";
 import type { CommentRow, VersionRow } from "@/lib/slides-types";
-
-const KEEP_VERSIONS = 20;
 
 export async function fetchComments(store: Studio, lessonId: string): Promise<CommentRow[]> {
   return store.entries("comment", lessonId, -1);

@@ -16,7 +16,7 @@ describe("meterState", () => {
   });
 
   it("tells you how many words to trim when too long", () => {
-    const m = meterState(sec(80), st); // 400 words against a goal of 213
+    const m = meterState(sec(80), st); // 400 words against a goal of 216
     expect(m.verdict).toBe("over");
     expect(m.hint).toBe(`Too long. Trim about ${400 - m.goalWords} words, or choose a longer length.`);
     expect(m.pct).toBe(100); // the bar never runs past the end
@@ -32,7 +32,7 @@ describe("meterState", () => {
 
 describe("setup summary", () => {
   it("matches the artifact's wording and numbers", () => {
-    expect(setupSummary(st)).toBe("That's about 213 words over 5 slides.");
+    expect(setupSummary(st)).toBe("That's about 216 words over 5 slides.");
   });
 });
 

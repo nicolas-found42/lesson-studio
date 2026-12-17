@@ -60,3 +60,15 @@ it("separates vision from writing and never forwards the dedicated key to a cust
   vi.stubEnv("AI_BASE_URL", "https://example.org/v1");
   expect(() => getProvider()).toThrow(/key/);
 });
+
+it("replaces invented capture targets but keeps source-backed controls", async () => {
+  vi.stubEnv("AI_PROVIDER", "mock");
+  const shot = { capture: "Open the Skills page", point: "the Upload skill button" };
+  const step = { ...section(), shot };
+  const draft = { title: "Draft", objective: "Read it", sections: [step, step, step] };
+  const reviewed = await reviewPlan(draft, {}, [], "", false);
+  expect(reviewed.sections.map(s => s.shot?.point)).toEqual([undefined, "", undefined]);
+  expect(reviewed.assumptions?.join(" ")).toContain("Upload skill");
+  const sourced = await reviewPlan(draft, { sources: "Skills page and Upload skill" }, [], "", false);
+  expect(sourced.sections[1].shot).toEqual(shot);
+});

@@ -85,7 +85,9 @@ class SQLiteStore:
         key = str(uuid4())
         path = self.videos / f"{key}.mp4"
         video = dict(storage_path=path.name, plan_rev=revision, seconds=result["seconds"],
-                     voice=result["voice"], captions=bool(result["captions"]))
+                     voice=result["voice"], captions=bool(result["captions"]),
+                     chapters=result.get("chapters"), music=result.get("music"),
+                     speed=result.get("speed"), target=result.get("target"))
         metrics = dict(video_id=key, seconds=result["seconds"], took=result["took"], stages=result["stages"])
         done = dict(state="done", progress=1, message=summary, result=metrics)
         try:

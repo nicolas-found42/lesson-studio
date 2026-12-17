@@ -45,8 +45,8 @@ def test_clean_up_can_be_switched_off_and_never_fails_on_missing_files(tmp_path,
 
 
 def test_narration_fits_a_modest_overrun_without_speeding_up_pauses():
-    speech = [28, 28]
-    fixed = 1.2 + 0.35 + 2 * 0.7 + 3.2
+    speech = [28.5, 28.5]
+    fixed = 1.2 + 0.35 + 2 * 0.4 + 3.2
     tempo = narration_tempo(speech, 59, "normal")
     assert sum(speech) / tempo + fixed == pytest.approx(59)
     assert narration_tempo(speech, 60, "normal") == 1

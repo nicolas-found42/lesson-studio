@@ -299,7 +299,7 @@ def draw_video(
     return len(jobs)
 
 
-def mix_audio(video_only: str, recordings: list[str], voice_starts: list[float], total: float, out_dir: str, out_path: str, tempo: float = 1.0) -> None:
+def mix_audio(video_only: str, recordings: list[str], voice_starts: list[float], total: float, out_dir: str, out_path: str, tempo: float = 1.0, music_on: bool = True) -> None:
     """Each slide's voice at its start time, the music underneath (quieter while someone speaks), joined onto the video."""
     voices = os.path.join(out_dir, "voices.wav")
     inputs: list[str] = []
@@ -316,6 +316,13 @@ def mix_audio(video_only: str, recordings: list[str], voice_starts: list[float],
          "-map", "[a]", "-ac", "2", "-ar", "48000", voices],
         check=True,
     )
+    if not music_on:
+        subprocess.run(
+            [FFMPEG, "-y", "-loglevel", "error", "-i", video_only, "-i", voices, "-map", "0:v", "-map", "1:a",
+             "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", out_path],
+            check=True,
+        )
+        return
     music = os.path.join(out_dir, "music.wav")
     write_wav(total, music)
     subprocess.run(

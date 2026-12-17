@@ -17,15 +17,15 @@ import { fmt, MAX_SLIDES, slideTimecodes, tc, words, type SpeedId } from "@/lib/
 const errBox = (s: FormState) => (s?.error ? <p role="alert" className="rounded-2xl bg-[#fde8e6] px-4 py-3 text-sm text-[#b0281f]">{s.error}</p> : null);
 
 export default function OutlineEditor({
-  lessonId, plan, durationSec: d0, speed: s0, ahead = false,
-}: { lessonId: string; plan: Plan; durationSec: number; speed: SpeedId; /** The lesson is already past this step: no approval needed, the Continue link below the editor is the way forward. */ ahead?: boolean }) {
+  lessonId, revision, plan, durationSec: d0, speed: s0, ahead = false,
+}: { lessonId: string; revision: number; plan: Plan; durationSec: number; speed: SpeedId; /** The lesson is already past this step: no approval needed, the Continue link below the editor is the way forward. */ ahead?: boolean }) {
   const [draft, setDraft] = useState<Plan>(plan);
   // A stable id per slide, so removing one slide doesn't hand its text fields to the next slide.
   const [ids, setIds] = useState<number[]>(() => plan.sections.map((_, i) => i));
   const nextId = useRef(plan.sections.length);
   const [durationSec, setDuration] = useState(d0);
   const [speed, setSpeed] = useState<SpeedId>(s0);
-  const save = useAutosave(lessonId, draft, savePlan);
+  const save = useAutosave(lessonId, draft, savePlan, revision);
   const [rewriteState, rewrite, rewriting] = useActionState<FormState, FormData>(writeOutline, null);
   const [askState, ask, asking] = useActionState<FormState, FormData>(writeOutline, null);
   const [keepState, keepMine, keeping] = useActionState<FormState, FormData>(writeOutline, null);
@@ -44,6 +44,7 @@ export default function OutlineEditor({
   const hidden = (note?: string, settings = true, pending = false) => (
     <>
       <input type="hidden" name="lessonId" value={lessonId} />
+      <input type="hidden" name="revision" value={save.revision} />
       <input type="hidden" name="draft" value={save.json} />
       {settings && <><input type="hidden" name="durationSec" value={pending ? durationSec : d0} /><input type="hidden" name="speed" value={pending ? speed : s0} /></>}
       {note && <input type="hidden" name="note" value={note} />}

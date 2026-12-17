@@ -63,7 +63,7 @@ async function LessonDetail({ params, searchParams }: { params: Promise<{ id: st
       : (
         <>
           <LaterWorkNote videoCount={summaries.length} staleCount={staleCount} rendering={rendering} videoHref={hrefFor("video")} />
-          <OutlineEditor key={row.plan.rev ?? 0} lessonId={row.id} plan={row.plan} durationSec={settings.durationSec} speed={settings.speed} ahead={stage !== "outline"} />
+          <OutlineEditor revision={row.plan_rev ?? 0} key={row.plan.rev ?? 0} lessonId={row.id} plan={row.plan} durationSec={settings.durationSec} speed={settings.speed} ahead={stage !== "outline"} />
         </>
       );
   } else if (shown === "slides" && row.plan) {
@@ -72,7 +72,7 @@ async function LessonDetail({ params, searchParams }: { params: Promise<{ id: st
     step = (
       <>
         <LaterWorkNote videoCount={summaries.length} staleCount={staleCount} rendering={rendering} videoHref={hrefFor("video")} />
-        <SlidesEditor
+        <SlidesEditor revision={row.plan_rev ?? 0}
           lessonId={row.id} plan={row.plan} durationSec={settings.durationSec} speed={settings.speed} comments={comments} versions={versions}
           theme={theme} templates={templates.map((t) => ({ id: t.id, name: t.name }))} templateId={settings.templateId ?? null}
           ahead={stage !== "slides"}
@@ -81,12 +81,12 @@ async function LessonDetail({ params, searchParams }: { params: Promise<{ id: st
     );
   } else if (shown === "video" && row.plan) {
     // Step 4: choose the voice and make a video. `busy` covers queued, waiting and in-progress jobs.
-    step = <VideoStep row={row} busy={rendering && status.now.kind !== "stalled"} theme={theme} videoCount={summaries.length} staleCount={staleCount} reviewHref={hrefFor("review")} slidesHref={hrefFor("slides")} />;
+    step = <VideoStep row={row} latest={summaries[0]} busy={rendering && status.now.kind !== "stalled"} theme={theme} videoCount={summaries.length} staleCount={staleCount} reviewHref={hrefFor("review")} slidesHref={hrefFor("slides")} />;
   } else if (shown === "review") {
     // Step 5: every video made, to watch and choose from.
     step = (
       <VideoLibrary
-        lessonId={row.id} videos={await loadVideos(row.id, row.title)} approvedId={row.final_video_id ?? null} planRev={row.plan_rev}
+        lessonId={row.id} videos={await loadVideos(row.id, row.title)} approvedId={row.final_video_id === undefined && row.stage === "published" ? summaries[0]?.id ?? null : row.final_video_id ?? null} planRev={row.plan_rev}
         facts={facts} rendering={rendering} makeHref={hrefFor("video")}
       />
     );
@@ -94,7 +94,7 @@ async function LessonDetail({ params, searchParams }: { params: Promise<{ id: st
     // Step 6: the approved video.
     const videos = await loadVideos(row.id, row.title);
     const approved = row.final_video_id === undefined ? videos[0] ?? null : videos.find((v) => v.id === row.final_video_id) ?? null;
-    step = <PublishedStep video={approved} facts={facts} reviewHref={hrefFor("review")} />;
+    step = <PublishedStep lessonId={row.id} current={!!row.plan_rev && row.plan_rev === approved?.plan_rev} video={approved} facts={facts} reviewHref={hrefFor("review")} />;
   } else {
     step = (
       <>

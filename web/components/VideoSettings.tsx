@@ -3,12 +3,19 @@
 import MakeVideoButton from "@/components/MakeVideoButton";
 import { useRef, useState, useTransition } from "react";
 import { saveVideoSettings } from "@/app/(app)/lessons/video-actions";
+import NarrationEditor, { type EditProps } from "./NarrationEditor";
+import { SPEEDS, type SpeedId } from "@/lib/timing";
 import { VOICES } from "@/lib/voices";
 
 /** Voice and captions for the video. Saved as soon as they change. */
-export default function VideoSettings({ lessonId, voice: v0, captions: c0, busy }: { lessonId: string; voice: string; captions: boolean; busy: boolean }) {
+export default function VideoSettings({ lessonId, voice: v0, captions: c0, busy, music: m0, speed: s0, ...editor }: EditProps & { music: boolean; speed: SpeedId; lessonId: string; voice: string; captions: boolean; busy: boolean }) {
   const [voice, setVoice] = useState(v0);
   const [captions, setCaptions] = useState(c0);
+  const [music, setMusic] = useState(m0);
+  const [speed, setSpeed] = useState(s0);
+  // A refresh in another tab must not replace an unsaved draft or its revision.
+  const [editing, setEditing] = useState<EditProps | null>(null);
+  const displayed = editing ?? editor;
   const [status, setStatus] = useState("saved");
   const [saving, start] = useTransition();
   const player = useRef<HTMLAudioElement>(null);
@@ -35,13 +42,17 @@ export default function VideoSettings({ lessonId, voice: v0, captions: c0, busy 
     }
   };
 
-  const save = (nextVoice: string, nextCaptions: boolean) => {
+  const save = (nextVoice: string, nextCaptions: boolean, nextMusic = music, nextSpeed = speed) => {
+    setMusic(nextMusic);
+    setSpeed(nextSpeed);
     setVoice(nextVoice);
     setCaptions(nextCaptions);
     setStatus("saving");
     start(async () => {
-      const res = await saveVideoSettings(lessonId, nextVoice, nextCaptions);
+      const res = await saveVideoSettings(lessonId, nextVoice, nextCaptions, nextMusic, nextSpeed);
       if (res.error) {
+        setMusic(music);
+        setSpeed(speed);
         setVoice(voice);
         setCaptions(captions);
       }
@@ -51,9 +62,12 @@ export default function VideoSettings({ lessonId, voice: v0, captions: c0, busy 
 
   return (
     <div className="grid gap-5">
+      <MakeVideoButton revision={editor.revision} lessonId={lessonId} busy={busy} saved={!saving && !editing} />
+      {displayed.hasVideos && <NarrationEditor key={displayed.revision} {...displayed} lessonId={lessonId} busy={busy || saving}
+        voice={voice} speed={speed} onDirty={dirty => setEditing(dirty ? displayed : null)} />}
       <fieldset className="grid gap-2">
-        <legend className="mb-1 text-sm font-semibold">Voice</legend>
-        <span className="text-sm text-muted">Listen to a sample without making a video. Kokoro reads your script locally.</span>
+        <legend className="mb-1 text-sm font-semibold">Default voice</legend>
+        <span className="text-sm text-muted">Listen to a sample without making a video. Studio uses this voice unless you choose another one for a slide.</span>
         <audio ref={player} onEnded={() => setPlaying(undefined)} />
         {previewError && <p role="alert">Couldn’t play this sample. Try again.</p>}
         <div role="radiogroup" className="grid gap-2 sm:grid-cols-2">
@@ -76,6 +90,17 @@ export default function VideoSettings({ lessonId, voice: v0, captions: c0, busy 
       </fieldset>
 
       <fieldset disabled={busy || saving} className="grid gap-2">
+        <legend className="mb-1 text-sm font-semibold">Sound</legend>
+        <div className="flex flex-wrap items-center gap-4 text-sm">
+          <label>Pace <select className="rounded-xl border border-line p-2" value={speed}
+            onChange={e => save(voice, captions, music, e.target.value as SpeedId)}>
+            {SPEEDS.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select></label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={music}
+            onChange={e => save(voice, captions, e.target.checked)} /> Background music</label>
+        </div>
+      </fieldset>
+      <fieldset disabled={busy || saving} className="grid gap-2">
         <legend className="mb-1 text-sm font-semibold">Captions</legend>
         <div role="group" aria-label="Captions" className="flex gap-2">
           {([[true, "On screen"], [false, "Off"]] as const).map(([on, label]) => (
@@ -91,9 +116,9 @@ export default function VideoSettings({ lessonId, voice: v0, captions: c0, busy 
       </fieldset>
 
       <p role="status" className={`text-sm ${status !== "saved" && status !== "saving" ? "font-semibold text-[#b0281f]" : "text-muted"}`}>
-        {status === "saving" ? "Saving…" : status === "saved" ? "Your choices are saved." : status}
+        {editing ? "Save or discard your narration edits before rendering." : status === "saving" ? "Saving…" : status === "saved" ? "Your choices are saved." : status}
       </p>
-      <MakeVideoButton lessonId={lessonId} busy={busy} saved={!saving} />
+
     </div>
   );
 }

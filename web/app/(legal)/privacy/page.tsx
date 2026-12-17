@@ -23,6 +23,7 @@ export default function PrivacyPage() {
       <h2>What we do with it</h2>
       <ul>
         <li>Sign you in and show you your own lessons.</li>
+        <li>When you share a draft, the selected Studio account can see its title, video and review comments. We remove access and delete these comments when you end review, approve that video or delete it. The reviewer may retain a copy.</li>
         <li>Write and illustrate your lessons. Your topic, references and draft go to the writing provider selected in Profile or the default model (DeepSeek through OpenRouter). The default model also checks lesson claims against your sources. We send screenshots and related notes to the configured image provider (Claude through OpenRouter in the team setup) to suggest descriptions and where to point.</li>
         <li>Turn the script into a spoken voice-over. Kokoro generates narration on the computer running Lesson Studio. No script is sent to an external speech service.</li>
         <li>Keep the service running and safe.</li>

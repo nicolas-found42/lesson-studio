@@ -38,3 +38,24 @@ CREATE TABLE IF NOT EXISTS entries (
 CREATE INDEX IF NOT EXISTS lesson_history ON entries(owner_id,lesson_id,kind,created_at DESC,id DESC);
 CREATE INDEX IF NOT EXISTS job_queue ON entries(kind,state,created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS one_render ON entries(lesson_id) WHERE kind='job' AND state IN ('working','queued');
+
+-- Access is limited to the specific draft render. Ending the review removes its conversation.
+CREATE TABLE IF NOT EXISTS draft_reviews (
+  video_id TEXT PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+  review_id TEXT NOT NULL UNIQUE, title TEXT NOT NULL,
+  reviewer TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS reviewer_inbox ON draft_reviews(reviewer);
+CREATE TABLE IF NOT EXISTS draft_notes (
+  video_id TEXT NOT NULL REFERENCES draft_reviews(video_id) ON DELETE CASCADE,
+  author TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  seconds REAL NOT NULL CHECK(seconds >= 0),
+  note TEXT NOT NULL CHECK(length(note) BETWEEN 1 AND 1000)
+);
+CREATE INDEX IF NOT EXISTS review_notes ON draft_notes(video_id);
+CREATE TRIGGER IF NOT EXISTS end_review_on_approval AFTER UPDATE OF body ON lessons
+WHEN json_extract(NEW.body,'$.final_video_id') IS NOT NULL
+BEGIN
+  DELETE FROM draft_reviews WHERE video_id=json_extract(NEW.body,'$.final_video_id')
+    AND video_id IN (SELECT id FROM entries WHERE lesson_id=NEW.id AND kind='video');
+END;

@@ -1,3 +1,4 @@
+import { readRelease } from "./skill-release";
 import { MAX_ENTRY_BYTES, MAX_FILE_BYTES, referenceFromText, referencePath, referencesFromZipEntries, type Reference } from "@/lib/references";
 import type { JSZipObject, JSZipStreamHelper } from "jszip";
 
@@ -50,6 +51,10 @@ export async function readReferenceFile(file: File): Promise<Result> {
   if (file.size > MAX_FILE_BYTES) return { error: `${file.name} is too large. Files can be up to 2 MB.` };
   const isZip = /\.(zip|skill)$/i.test(file.name);
   try {
+    if (/\.json$/i.test(file.name)) {
+      const release = readRelease(await file.text());
+      return release ? { refs: [release] } : { error: "Choose a Skill Swap JSON export with a current approved release and up to 12,000 characters of instructions." };
+    }
     if (!isZip) {
       const r = referenceFromText(file.name, await file.text());
       return r ? { refs: [r] } : { error: `${file.name} has no text in it.` };

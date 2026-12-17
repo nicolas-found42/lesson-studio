@@ -4,8 +4,8 @@ import { fit, fmt, lengths, overhead, slideCount, slideTimecodes, targetWords, t
 // Expected numbers are worked out by hand from the artifact's formulas (Lesson Studio 2.html).
 describe("timing parity with the artifact", () => {
   it("overhead = lead-in + lead per later slide + pause per slide + closing card", () => {
-    expect(overhead(6)).toBeCloseTo(1.2 + 0.35 * 5 + 0.7 * 6 + 3.2, 10); // 10.35
-    expect(overhead(1)).toBeCloseTo(1.2 + 0 + 0.7 + 3.2, 10);
+    expect(overhead(6)).toBeCloseTo(1.2 + 0.35 * 5 + 0.4 * 6 + 3.2, 10); // 8.55
+    expect(overhead(1)).toBeCloseTo(1.2 + 0 + 0.4 + 3.2, 10);
   });
 
   it("slide count is about one per 18 s, clamped to 3..8", () => {
@@ -18,8 +18,8 @@ describe("timing parity with the artifact", () => {
   });
 
   it("target words fill the length after the fixed overhead", () => {
-    // 90 s, normal pace (158 wpm), 5 slides: (90 - 9.3) / 60 * 158 = 212.5 -> 213
-    expect(targetWords({ durationSec: 90, speed: "normal" })).toBe(213);
+    // 90 s, normal pace (158 wpm), 5 slides: (90 - 7.8) / 60 * 158 = 216.46 -> 216
+    expect(targetWords({ durationSec: 90, speed: "normal" })).toBe(216);
     // faster pace gives more words for the same length
     expect(targetWords({ durationSec: 90, speed: "faster" })).toBeGreaterThan(targetWords({ durationSec: 90, speed: "slower" }));
   });
@@ -50,7 +50,8 @@ describe("timing parity with the artifact", () => {
   it("timecodes run back to back and include the pause", () => {
     const [a, b] = slideTimecodes([{ narration: Array(158).fill("w").join(" ") }, { narration: "x" }], "normal");
     expect(a.start).toBe(0);
-    expect(a.end).toBeCloseTo(60 + 0.7, 5); // 158 words at 158 wpm = 60 s
+    expect(a.end).toBeCloseTo(1.2 + 60 + 0.4, 5); // 158 words at 158 wpm = 60 s
     expect(b.start).toBeCloseTo(a.end, 10);
+    expect(b.end + 3.2).toBeCloseTo(159 / 158 * 60 + overhead(2), 10);
   });
 });

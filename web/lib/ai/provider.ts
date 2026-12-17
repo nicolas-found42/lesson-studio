@@ -206,6 +206,8 @@ export async function writePlan(ai: AIProvider, input: PlanPromptInput, trace?: 
       plan = fitted;
     }
   }
+  // Only the author may choose a different narrator for an individual slide.
+  for (const section of plan.sections) delete section.speaker;
   plan = clampPlan(plan);
   if (trace) trace.finalProblems = planProblems(plan, input.settings);
   return plan;

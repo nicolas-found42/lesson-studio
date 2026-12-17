@@ -9,10 +9,10 @@ W, H, FPS = 1920, 1080, 30
 
 PRE = 1.2      # seconds on the first slide before the voice starts
 LEAD = 0.35    # seconds into each later slide before its voice starts
-PAUSE = 0.7    # seconds after each slide's voice
+PAUSE = 0.4    # seconds after each slide's voice
 OUTRO = 3.2    # closing card
 
-FADE = 0.6     # slide-to-slide crossfade
+FADE = 0.30     # slide-to-slide crossfade
 REVEAL = 0.35  # a card fading in
 ZOOM = 0.035   # slow camera push-in over a slide
 
@@ -24,7 +24,7 @@ SPEED_RATES = {"slower": 0.81, "normal": 0.9, "faster": 0.99}
 DEFAULT_VOICE = "af_heart"
 VOICE_IDS = {"af_heart", "am_michael", "af_bella", "am_fenrir", "af_sarah", "am_puck", "bf_emma", "bm_george"}
 
-MUSIC_VOLUME = 0.16
+MUSIC_VOLUME = 0.08
 CRF = 21  # video quality: lower is sharper and bigger. 21 keeps small text crisp at a modest file size.
 
 # Slides are photographed at twice the video size, then cropped and scaled down, so the slow camera push stays sharp.

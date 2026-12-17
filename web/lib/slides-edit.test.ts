@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { normalizeSection } from "@/lib/ai/prompts";
 import { newExtra } from "@/lib/extras";
 import type { Section } from "@/lib/ai/prompts";
-import { addExtra, applyInline, applyRevision, applyStyle, removeExtra, cleanInlineText, diffSections, moveItem, parseInlineTarget, stylingOf, cropPicture, withBackground, withStyling } from "@/lib/slides-edit";
+import { addExtra, applyInline, applyRevision, applyStyle, removeExtra, cleanInlineText, diffSections, moveItem, parseInlineTarget, stylingOf, cropPicture, currentSuggestion, withBackground, withStyling } from "@/lib/slides-edit";
 
 const slide = normalizeSection({
   design: "cards", heading: "Why it fails", subtitle: "Three reasons", narration: "Say it plainly.",
@@ -295,4 +295,13 @@ it("keeps styling cleared after a pending suggestion was created", () => {
   expect(out.overrides).toBeUndefined();
   expect(out.background).toBeUndefined();
   expect(out.extras).toBeUndefined();
+});
+
+it("allows current suggestions across style changes but rejects missing or replaced targets", () => {
+  const proposal = { id: "test", body: "Try", slide_index: 0, original: slide, patch: slide, status: "open" as const, created_at: "", range: null };
+  expect(currentSuggestion(proposal, [slide])).toBe(true);
+  expect(currentSuggestion(proposal, [withBackground(slide, "#112233")])).toBe(true);
+  expect(currentSuggestion(proposal, [])).toBe(false);
+  expect(currentSuggestion(proposal, [{ ...slide, narration: "Changed" }])).toBe(false);
+  expect(currentSuggestion({ ...proposal, original: undefined }, [slide])).toBe(false);
 });

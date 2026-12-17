@@ -69,6 +69,8 @@ export default function ReferencesField({ disabled = false, tone = "plain", onBu
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+      {!combined.trimmed && refs.length === 1 && refs[0].release &&
+        <input type="hidden" name="release" value={JSON.stringify(refs[0].release)} />}
       <input type="hidden" name="sources" value={combined.text} />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -84,7 +86,7 @@ export default function ReferencesField({ disabled = false, tone = "plain", onBu
         </button>
         <input ref={folder} type="file" {...{ webkitdirectory: "" }} className="sr-only" tabIndex={-1}
           aria-label="Choose a skill or plugin folder" onChange={e => void addFiles(e.currentTarget)} />
-        <span className={`text-xs ${subtle}`}>SKILL.md, .skill, plugin ZIP, Markdown or text</span>
+        <span className={`text-xs ${subtle}`}>SKILL.md, .skill, plugin ZIP, Skill Swap JSON, Markdown or text</span>
         <input
           ref={picker} type="file" multiple accept={ACCEPTED_TYPES} className="sr-only" tabIndex={-1} aria-label="Choose skill or text files"
           onChange={(e) => void addFiles(e.currentTarget)}

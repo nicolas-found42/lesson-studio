@@ -10,8 +10,9 @@ import { proposeIdeas, writePlan } from "@/lib/ai/provider";
 import { normalizePlan, type Plan, type Proposal } from "@/lib/ai/prompts";
 import type { IdeaState, LessonRow } from "@/lib/lesson-view";
 import { approvalProblems, editedPlan } from "@/lib/outline";
+import { releaseInfo } from "@/lib/skill-release";
 import { MAX_SOURCES } from "@/lib/references";
-import { whyNotEditable } from "@/lib/lesson-guard";
+import { changedScript, submittedRevision, whyNotEditable } from "@/lib/lesson-guard";
 import { advanceStage } from "@/lib/lesson-steps";
 import { defaultTemplateId } from "@/lib/templates";
 import { authorStore } from "@/lib/sqlite/server";
@@ -53,6 +54,7 @@ async function generateIdeas(row: LessonRow, feedback: string): Promise<string |
   }
 
   const next: IdeaState = {
+    release: idea.release,
     prompt: idea.prompt ?? row.title, sources: idea.sources ?? "", proposals, chosen: null,
     feedback, round: (idea.round ?? 0) + 1, approved: false,
   };
@@ -72,8 +74,13 @@ export async function createLesson(_prev: FormState, fd: FormData): Promise<Form
 
   const store = await authorStore();
   const templateId = await defaultTemplateId(store); // the person's default slide template, if they set one
+  let release;
+  if (fd.has("release")) {
+    try { release = releaseInfo(JSON.parse(String(fd.get("release")))); } catch { release = null; }
+    if (!release || !sources) return { error: "Check the Skill Swap reference and try again." };
+  }
   const data = store.addLesson({ title:prompt.slice(0,70),stage:"idea",settings:templateId ? {templateId} : null,
-    idea:{prompt,sources,proposals:[],chosen:null,feedback:"",round:0,approved:false} });
+    idea:{prompt,sources,release,proposals:[],chosen:null,feedback:"",round:0,approved:false} });
   await generateIdeas(data, ""); // if this fails the lesson still opens, with a "Suggest ideas" button
   redirect(`/lessons/${data.id}`);
 }
@@ -105,7 +112,7 @@ export async function updateBrief(_prev: FormState, fd: FormData): Promise<FormS
 
   const idea = row.idea ?? {};
   // Ideas written from the old brief no longer fit, so the new round starts with none and none are held against it.
-  const next = { ...idea, prompt, sources, proposals: [], chosen: null, approved: false };
+  const next = { ...idea, prompt, sources, release: sources === idea.sources ? idea.release : undefined, proposals: [], chosen: null, approved: false };
   if (!store.updateLesson(row.id,{ idea: next })) {
     return { error: "Couldn't save your changes. Try again." };
   }
@@ -179,6 +186,8 @@ export async function writeOutline(_prev: FormState, fd: FormData): Promise<Form
 
   const idea = row.idea ?? {};
   const note = String(fd.get("note") ?? "").trim().slice(0, 1500);
+  const revision = fd.has("draft") ? submittedRevision(fd) : 0;
+  if (revision !== (row.plan_rev ?? 0)) return { error: changedScript };
   const current = fd.has("draft") ? parseDraft(fd, row.title) : row.plan;
   if (fd.has("draft") && !current) return { error: "Couldn't read your edited outline. Check it before rewriting." };
 
@@ -219,10 +228,10 @@ export async function writeOutline(_prev: FormState, fd: FormData): Promise<Form
 
   plan = await reviewPlan(plan, idea, screens, note, keepOrder);
 
-  if (!store.updateLesson(row.id,{ title: plan.title, settings, idea: { ...idea, screens }, plan: { ...plan, rev: (row.plan?.rev ?? 0) + 1, approved: false } })) {
+  if (!store.updateLesson(row.id,{ title: plan.title, settings, idea: { ...idea, screens }, plan: { ...plan, rev: (row.plan?.rev ?? 0) + 1, approved: false } }, revision)) {
     await activity.fail("The outline was written but couldn't be saved.");
     revalidatePath(`/lessons/${row.id}`);
-    return { error: "Couldn't save the outline. Try again." };
+    return { error: changedScript };
   }
   const totalWords = plan.sections.reduce((n, s) => n + words(s.narration), 0);
   await activity.done(`${plan.sections.length} slides, ${totalWords} words, in ${seconds(started)} s · ${modelLabel}`);
@@ -231,7 +240,7 @@ export async function writeOutline(_prev: FormState, fd: FormData): Promise<Form
 }
 
 /** Autosave while the user edits. Called straight from the editor, not from a form. */
-export async function savePlan(lessonId: string, draft: unknown): Promise<FormState> {
+export async function savePlan(lessonId: string, draft: unknown, revision: number): Promise<{ error?: string; revision?: number }> {
   const found = await loadLesson(String(lessonId));
   if (!found) return { error: "That lesson wasn't found." };
   const { row, store } = found;
@@ -243,10 +252,8 @@ export async function savePlan(lessonId: string, draft: unknown): Promise<FormSt
   const plan = normalizePlan(draft, row.title);
   if (!plan) return { error: "Couldn't read your edits." };
 
-  if (!store.updateLesson(row.id, { title: plan.title, plan: editedPlan(plan, row.plan) })) {
-    return { error: "Couldn't save." };
-  }
-  return null;
+  const saved = store.savePlan(row.id, { title: plan.title, plan: editedPlan(plan, row.plan) }, revision);
+  return saved === null ? { error: changedScript } : { revision: saved };
 }
 
 /** "Approve and build slides": locks the outline and moves on. */
@@ -262,8 +269,8 @@ export async function approveOutline(_prev: FormState, fd: FormData): Promise<Fo
   const problems = approvalProblems(plan);
   if (problems.length) return { error: problems.join(" ") };
 
-  if (!store.updateLesson(row.id, { title: plan.title, stage: advanceStage(row.stage, "slides"), plan: editedPlan(plan, row.plan, true) })) {
-    return { error: "Couldn't approve the outline. Try again." };
+  if (!store.updateLesson(row.id, { title: plan.title, stage: advanceStage(row.stage, "slides"), plan: editedPlan(plan, row.plan, true) }, submittedRevision(fd))) {
+    return { error: changedScript };
   }
   await logDone(store, row.id, "outline", "Outline approved", `${plan.sections.length} slides`);
   revalidatePath(`/lessons/${row.id}`);

@@ -19,14 +19,19 @@ def reveal_times(reveals: list[dict], words: list[dict], voice_start: float, voi
     """When each picture appears: when the voice first says one of its key words, in order, never too close together."""
     times: list[float] = []
     cursor = 0.0
+    match_from = 0
     n = len(reveals)
     for k, r in enumerate(reveals):
         if r.get("start"):
             times.append(0.0)
             continue
         keys = {norm(w) for w in r.get("words", []) if norm(w)}
-        hit = next((w["t"] for w in words if w["t"] >= cursor and norm(w["w"]) in keys), None)
-        if hit is None:  # the voice never said any of them: spread evenly through the slide instead
+        match = next((i for i in range(match_from, len(words))
+                      if words[i]["t"] >= cursor and norm(words[i]["w"]) in keys), None)
+        if match is not None:
+            match_from = match + 1
+            hit = words[match]["t"]
+        else:  # the voice never said any of them: spread evenly through the slide instead
             hit = voice_len * k / max(1, n)
         hit = max(hit - 0.15, cursor + 0.5 if times else 0)
         cursor = hit
@@ -86,11 +91,15 @@ def build_timeline(entries: list[Entry], durations: list[float], timings: list[l
         lead = PRE if i == 0 else LEAD
         start, vstart = t, t + lead
         end = vstart + a + PAUSE
-        times = [start] + reveal_times(entry.reveals, timings[i], vstart, a)[1:]
+        # Late keywords or short narration can otherwise leave cards hidden at the cut.
+        reveals = reveal_times(entry.reveals, timings[i], vstart, a)[1:]
+        spacing = min(0.5, a / max(1, len(reveals)))
+        times = [start] + [min(hit, vstart + a - (len(reveals) - j - 1) * spacing)
+                           for j, hit in enumerate(reveals)]
         slides.append(SlideTiming(start, vstart, end, end + FADE, times, 1 if i % 2 else -1))
         voice_starts.append(vstart)
         for ch in phrases(timings[i]):
-            captions.append(Caption(ch, vstart + ch[0]["t"], vstart + ch[-1]["t"] + ch[-1]["d"] + 0.25, vstart))
+            captions.append(Caption(ch, vstart + ch[0]["t"], min(end, vstart + ch[-1]["t"] + ch[-1]["d"] + 0.25), vstart))
         t = end
     # a caption never runs into the next one
     for a, b in zip(captions, captions[1:]):

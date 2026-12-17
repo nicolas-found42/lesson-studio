@@ -11,6 +11,10 @@ export type LessonVideo = {
   downloadUrl: string; // to save as a file
   seconds: number | null;
   voice: string | null;
+  chapters?: { start: number; voice: string }[] | null;
+  speed?: string | null;
+  target?: number | null;
+  music?: boolean | null;
   captions: boolean | null;
   created_at: string;
   /** The version of the script and slides this video was made from. */
@@ -31,7 +35,7 @@ export type VideoSummary = Omit<LessonVideo, "url" | "downloadUrl">;
 export async function fetchVideoSummaries(store: Studio, lessonId: string, limit = VIDEO_SUMMARY_LIMIT): Promise<VideoSummary[]> {
   return store
     .entries("video", lessonId, limit)
-    .map(({ id, created_at, plan_rev, seconds, voice, captions }) => ({ id, created_at, plan_rev, seconds, voice, captions }));
+    .map(({ id, created_at, plan_rev, seconds, voice, captions, chapters, music, target, speed }) => ({ id, created_at, plan_rev, seconds, voice, captions, chapters, music, target, speed }));
 }
 
 export async function fetchVideos(store: Studio, lessonId: string, title: string, limit = -1): Promise<LessonVideo[]> {

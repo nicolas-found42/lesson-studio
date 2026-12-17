@@ -112,8 +112,10 @@ def make_video(
 
     # 2. record the voice, one file per slide
     recordings = [os.path.join(out_dir, f"voice{i}.wav") for i in range(1, len(sections) + 1)]
+    voices = [s["speaker"] if s.get("speaker") in VOICE_IDS else voice for s in sections]
+    music = settings.get("music", True)
     timings = speak_all(
-        [s["narration"] for s in sections], voice, SPEED_RATES[speed], recordings,
+        [s["narration"] for s in sections], voices, SPEED_RATES[speed], recordings,
         on_slide=lambda n, total: report("voice", n / total, f"Recording the voice: slide {n + 1} of {total}"),
     )
     report("voice", 1.0, "Voice recorded")
@@ -135,7 +137,7 @@ def make_video(
     # 5. add the sound
     report("audio", 0.0, "Mixing the voice and music")
     out = os.path.join(out_dir, "lesson.mp4")
-    mix_audio(video_only, recordings, tl.voice_starts, tl.total, out_dir, out, tempo)
+    mix_audio(video_only, recordings, tl.voice_starts, tl.total, out_dir, out, tempo, music)
     report("audio", 1.0, "Finished")
     mark("audio")
 
@@ -144,11 +146,14 @@ def make_video(
     with open(os.path.join(out_dir, "timeline.json"), "w", encoding="utf-8") as f:
         json.dump({"voice": voice, "total": tl.total, "voiceStarts": tl.voice_starts, "tempo": tempo}, f)
 
+    chapters = [{"start": round(slide.start, 3), "voice": speaker}
+                for slide, speaker in zip(tl.slides, voices, strict=True)]
     clean_up(out_dir)
 
     return {
         "mp4": out, "seconds": round(duration(out), 1), "bytes": os.path.getsize(out),
         "voice": voice, "captions": captions_on, "took": round(time.time() - started, 1), "parts": parts, "tempo": tempo,
+        "chapters": chapters, "music": music, "speed": speed, "target": settings.get("durationSec"),
         "stages": {
             "photographing": round(marks["shots"] - marks["start"], 1),
             "voice": round(marks["voice"] - marks["shots"], 1),

@@ -73,6 +73,7 @@ for (let i = 0; !stopping; i++) {
     "CAPTION_FONT",
     "PLAYWRIGHT_BROWSERS_PATH",
     "KOKORO_MODEL_DIR",
+    "RENDER_WORKERS",
   ]) {
     if (env[name]) workerEnv[name] = env[name];
   }

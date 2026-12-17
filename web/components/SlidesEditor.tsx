@@ -23,7 +23,7 @@ import { usePictureUpload } from "./usePictureUpload";
 import { placeOnTarget, suggestCrop, type Box } from "@/lib/placement";
 import SharePreview from "@/components/SharePreview";
 import { useTabShare } from "@/components/useTabShare";
-import { addExtra, applyInline, applyRevision, applyStyle, removeExtra, cropPicture, diffSections, moveItem, stylingOf, withBackground, withStyling, type InlineTarget, type Styling } from "@/lib/slides-edit";
+import { addExtra, applyInline, applyRevision, applyStyle, removeExtra, cropPicture, currentSuggestion, diffSections, moveItem, stylingOf, withBackground, withStyling, type InlineTarget, type Styling } from "@/lib/slides-edit";
 import type { CommentRow, SlidesResult, VersionRow } from "@/lib/slides-types";
 import { DEFAULT_THEME, type Theme } from "@/lib/theme";
 import { addShotSpot, hasRoomForShot, roomForShot, setShotSkipped, SHOT_SLOT, shotState, summarizeShots } from "@/lib/shots";
@@ -49,9 +49,9 @@ function Time({ iso }: { iso: string }) {
 }
 
 export default function SlidesEditor({
-  lessonId, plan, durationSec, speed, ahead = false, comments: c0, versions: v0, theme = DEFAULT_THEME, templates = null, templateId = null,
+  lessonId, revision, plan, durationSec, speed, ahead = false, comments: c0, versions: v0, theme = DEFAULT_THEME, templates = null, templateId = null,
 }: {
-  lessonId: string; plan: Plan; durationSec: number; speed: SpeedId; comments: CommentRow[]; versions: VersionRow[];
+  lessonId: string; revision: number; plan: Plan; durationSec: number; speed: SpeedId; comments: CommentRow[]; versions: VersionRow[];
   /** The lesson is already past this step: no approval needed, the Continue link below the editor is the way forward. */
   ahead?: boolean;
   /** The look this lesson is drawn with. */
@@ -88,7 +88,7 @@ export default function SlidesEditor({
   const [future, setFuture] = useState<Snap[]>([]);
   const [comments, setComments] = useState(c0);
   const [versions, setVersions] = useState(v0);
-  const save = useAutosave(lessonId, sections, saveSlides);
+  const save = useAutosave(lessonId, sections, saveSlides, revision);
   const [instruction, setInstruction] = useState("");
   const [selectedText, setSelectedText] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -108,16 +108,16 @@ export default function SlidesEditor({
   const here = comments.filter((c) => c.slide_index === index);
   const proposals = here.filter((c) => c.status === "open" && c.patch);
   const pending = proposals[0];
-  const preview = pending?.patch ? applyRevision(s, pending.patch) : null;
-  const anyOpen = comments.some((c) => c.status === "open" && c.patch);
+  const preview = pending?.patch && currentSuggestion(pending, sections) ? applyRevision(s, pending.patch) : null;
+  const anyOpen = comments.some((c) => c.status === "open" && c.patch && currentSuggestion(c, sections));
   const cardCount = s.cards?.length ?? 0;
 
   const patch = (p: Partial<Section>) => setSections((a) => a.map((x, j) => (j === index ? { ...x, ...p } : x)));
   const take = (res: SlidesResult) => {
     setMessage(res.error ?? null);
-    if (res.sections) {
+    if (res.sections && res.revision !== undefined) {
       setPlacement(null); setPast([]); setFuture([]); setSelectedEl(null);
-      save.accept(res.sections);
+      save.accept(res.sections, res.revision);
       setSections(res.sections);
       setIds(res.sections.map(() => nextId.current++));
       setSel((i) => Math.min(i, res.sections!.length - 1));
@@ -285,12 +285,12 @@ export default function SlidesEditor({
   };
   const ask = () =>
     startAsking(async () => {
-      const res = await askForChange(lessonId, index, instruction, askAbout());
+      const res = await askForChange(lessonId, index, instruction, askAbout(), save.revision);
       take(res);
       if (!res.error) { setInstruction(""); setSelectedText(""); setAskOpen(false); }
     });
-  const resolve = (id: string, accept: boolean) => startWork(async () => take(await resolveChange(lessonId, id, accept)));
-  const restore = (id: string) => startWork(async () => take(await restoreVersion(lessonId, id)));
+  const resolve = (id: string, accept: boolean) => startWork(async () => take(await resolveChange(lessonId, id, accept, save.revision)));
+  const restore = (id: string) => startWork(async () => take(await restoreVersion(lessonId, id, save.revision)));
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
@@ -421,6 +421,12 @@ export default function SlidesEditor({
                   )}
                 </div>
               </div>
+              {pending && !preview && (
+                <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
+                  This suggestion refers to an earlier draft.
+                  <button type="button" className={btn} disabled={busy || save.dirty} onClick={() => resolve(pending.id, false)}>Dismiss</button>
+                </div>
+              )}
               {pending && preview && (
                 <div role="status" className="flex flex-wrap items-center gap-2 rounded-2xl bg-blue px-4 py-2.5 text-sm text-white shadow-md">
                   <span className="min-w-0 flex-1 [overflow-wrap:anywhere]"><strong>The AI suggests a change</strong> for “{pending.body}”: {diffSections(s, pending.patch!).map((d) => d.label).join(", ") || "no visible change"}</span>
@@ -560,6 +566,7 @@ export default function SlidesEditor({
       {!ahead && (
         <form action={approve} className="grid gap-3">
           <input type="hidden" name="lessonId" value={lessonId} />
+          <input type="hidden" name="revision" value={save.revision} />
           <input type="hidden" name="sections" value={save.json} />
           {approveState?.error && <p role="alert" className="rounded-2xl bg-[#fde8e6] px-4 py-3 text-sm text-[#b0281f]">{approveState.error}</p>}
           {shots.needed > 0 && <p className="rounded-2xl bg-[#fff6dd] px-4 py-3 text-sm text-[#8e5b00]">{shots.needed === 1 ? "1 slide still needs a screenshot." : `${shots.needed} slides still need a screenshot.`} You can approve without {shots.needed === 1 ? "it" : "them"}, and the video will show those slides as they are.</p>}

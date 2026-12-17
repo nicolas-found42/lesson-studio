@@ -1,7 +1,8 @@
 import { createReadStream, statSync } from "node:fs";
 import { Readable } from "node:stream";
 import { apiStore } from "@/lib/sqlite/server";
-import { videoPath } from "@/lib/sqlite/database";
+import { Reviews } from "@/lib/sqlite/reviews";
+import { database, videoPath } from "@/lib/sqlite/database";
 import { videoFileName } from "@/lib/video-data";
 
 export async function GET(request: Request, { params }: { params: Promise<{ lesson: string; id: string }> }) {
@@ -9,12 +10,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ less
   const store = await apiStore();
   if (store instanceof Response) return store;
   const video = store.entry("video", lesson, id);
-  if (!video) return new Response(null, { status: 404 });
-  const file = videoPath(video.storage_path);
+  const draft = video ? null : new Reviews(database(), store.owner).access(id);
+  const path = video?.storage_path ?? (draft?.lesson === lesson ? draft.path : null);
+  if (!path) return new Response(null, { status: 404 });
+  const file = videoPath(path);
   const size = statSync(file, { throwIfNoEntry: false })?.size;
   if (!size) return new Response(null, { status: 404 });
   const headers = new Headers({ "Content-Type": "video/mp4", "Cache-Control": "private, no-store", "Accept-Ranges": "bytes" });
-  if (new URL(request.url).searchParams.has("download")) {
+  if (video && new URL(request.url).searchParams.has("download")) {
     headers.set("Content-Disposition", `attachment; filename="${videoFileName(store.lesson(lesson)?.title ?? "lesson")}"`);
   }
   const range = request.headers.get("range");

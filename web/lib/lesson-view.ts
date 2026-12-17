@@ -6,6 +6,7 @@ import { DEFAULTS, slideTimecodes, words, type LessonSettings } from "@/lib/timi
 import { renderVoice } from "@/lib/voices";
 
 export type IdeaState = {
+  release?: import("./skill-release").Release;
   prompt: string;
   sources: string;
   proposals: Proposal[];

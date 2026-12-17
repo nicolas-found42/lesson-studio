@@ -102,17 +102,18 @@ def recording(text: str, voice: str, speed: float, path: Path) -> list[dict]:
 
 def speak_all(
     texts: list[str],
-    voice: str,
+    voice: str | list[str],
     speed: float,
     paths: list[str],
     on_slide: Callable[[int, int], None] | None = None,
 ) -> list[list[dict]]:
     timings = []
-    for index, (text, path) in enumerate(zip(texts, paths, strict=True)):
+    voices = [voice] * len(texts) if isinstance(voice, str) else voice
+    for index, (text, path, speaker) in enumerate(zip(texts, paths, voices, strict=True)):
         if on_slide:
             on_slide(index, len(texts))
         try:
-            timings.append(recording(text, voice, speed, Path(path)))
+            timings.append(recording(text, speaker, speed, Path(path)))
         except Exception as exc:
             raise NarrationError(f"Local narration failed on slide {index + 1}") from exc
     return timings

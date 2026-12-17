@@ -143,6 +143,14 @@ it("paginates activity, handles failures and limits version history per lesson",
   await (await startActivity(author, id, "idea", "Ideas")).done();
 });
 
+it("rejects a narration save based on a superseded revision", () => {
+  const { author, id } = setup();
+  author.updateLesson(id, { plan, stage: "review" });
+  expect(author.updateLesson(id, { plan: { ...plan, title: "Second" } }, 1)).toBe(true);
+  expect(author.updateLesson(id, { plan }, 1)).toBe(false);
+  expect(author.lesson(id)?.plan?.title).toBe("Second");
+});
+
 it("rejects stale and foreign approval removal and keeps the new cut protected", () => {
   const { db, author, other, id } = setup();
   for (const key of ["first", "second"]) {
@@ -169,5 +177,37 @@ it("discards provider responses after brief changes or approval", () => {
   author.updateLesson(id, { stage: "outline" });
   expect(author.saveIdeas(pending, { prompt: "Delayed" })).toBe(false);
   expect(author.lesson(id)?.idea?.prompt).toBe("Revised");
+  db.close();
+});
+
+it("advances acknowledged saves and refuses stale approval, render and history requests", () => {
+  const { db, author, id } = setup();
+  const first = author.savePlan(id, { plan, stage: "video" }, 0)!;
+  expect(first).toBe(1);
+  expect(author.savePlan(id, { plan }, first)).toBe(1);
+  const next = { ...plan, title: "Newer" };
+  expect(author.savePlan(id, { plan: next }, first)).toBe(2);
+  expect(author.savePlan(id, { plan, stage: "published" }, first, { label: "Old", sections: plan.sections })).toBeNull();
+  expect(author.queue(id, 0, first)).toContain("changed");
+  expect(author.entries("version", id, 5)).toHaveLength(0);
+  expect(author.lesson(id)).toMatchObject({ stage: "video", plan: next });
+  expect(author.queue(id, 0, 2)).toBeNull();
+  db.close();
+});
+
+it("rolls back suggestion, history and plan on a failed version insert", () => {
+  const { db, author, id } = setup();
+  author.updateLesson(id, { plan });
+  const comment = author.add("comment", id, { body: "Change", slide_index: 0, status: "open", range: null, patch: plan.sections[0] });
+  const history = { label: "Before", sections: plan.sections, comment };
+  const change = () => author.savePlan(id, { plan: { ...plan, title: "Changed" } }, 1, history);
+  db.exec("CREATE TRIGGER fail_version BEFORE INSERT ON entries WHEN NEW.kind='version' BEGIN SELECT RAISE(ABORT,'test'); END");
+  expect(change()).toBeNull();
+  expect(author.lesson(id)?.plan).toEqual(plan);
+  expect(author.entry("comment", id, comment)?.status).toBe("open");
+  db.exec("DROP TRIGGER fail_version");
+  expect(change()).toBe(2);
+  expect(author.entries("version", id, 5)).toHaveLength(1);
+  expect(author.entry("comment", id, comment)?.status).toBe("applied");
   db.close();
 });

@@ -1,5 +1,6 @@
 // Writing prompts, ported from Lesson Studio 2.html (proposeIdeas, writePlan, fitScript, normalizeSection).
 // The slide-design rules come from the static table in lib/designs.ts.
+import { VOICES } from "@/lib/voices";
 import { DESIGN_IDS, DESIGNS, type Card, type SlideContent } from "@/lib/designs";
 import { normalizeOverrides } from "@/lib/element-style";
 import { normalizeExtras } from "@/lib/extras";
@@ -10,7 +11,7 @@ import { CLAUDE_KNOWLEDGE } from "@/lib/claude-knowledge";
 
 export type Proposal = { title: string; hook: string; objective: string; audience: string; angle: string };
 /** `shot` is a request for a screenshot, shown to the author in the editor (never in the video). */
-export type Section = SlideContent & { narration: string; points: string[]; shot?: Shot; /** A word-for-word quote from the references that backs a teaching slide. Checked, then removed. */ source?: string; /** One sentence under a screenshot: what to do here and why. Turned into text on the slide. */ caption?: string; /** Which captured screen (1-based) this slide is built around. Used once, then turned into a picture on the slide. */ screen?: number };
+export type Section = SlideContent & { speaker?: string; narration: string; points: string[]; shot?: Shot; /** A word-for-word quote from the references that backs a teaching slide. Checked, then removed. */ source?: string; /** One sentence under a screenshot: what to do here and why. Turned into text on the slide. */ caption?: string; /** Which captured screen (1-based) this slide is built around. Used once, then turned into a picture on the slide. */ screen?: number };
 export type Plan = {
   title: string;
   objective: string;
@@ -126,7 +127,7 @@ Rules:
 - ${narrationBudget(total, n)}
 ${designRulesText()}
 - narration: only the words to speak on this slide.
-${screens?.length ? '- Screenshots: the author already captured the real screens (see above), so do NOT add "shot" to any slide.' : `- Screenshots: when the lesson teaches someone to do something in an app or website (go here, click this, switch that on), add "shot" to the slide where it happens: {"capture": "what the screen should show", "point": "the one thing to point at"}. When the lesson is a how-to in an app or website, put "shot" on EVERY slide between the hook and the recap that tells the viewer to do something on screen, so each step has a picture. Leave it out only of slides that are pure explanation with nothing to look at. At most one per slide, never on the hook or the recap. Describe the screen in plain words. NEVER name a page, menu, button, tab or setting unless the references name it: you cannot see the app, and an invented name sends the author hunting for something that doesn't exist. When the references don't name it, describe the step instead of the interface ("the screen where you add the skill", "the button that confirms it"). Keep "point" short and generic in the same way.`}
+${screens?.length ? '- Screenshots: the author already captured the real screens (see above), so do NOT add "shot" to any slide.' : `- Screenshots: when the lesson teaches someone to do something in an app or website (go here, click this, switch that on), add "shot" to the slide where it happens: {"capture": "what the screen should show", "point": "the one thing to point at"}. When the lesson is a how-to in an app or website, put "shot" on EVERY slide between the hook and the recap that tells the viewer to do something on screen, so each step has a picture. Leave it out only of slides that are pure explanation with nothing to look at. At most one per slide, never on the hook or the recap. Describe the screen in plain words. NEVER name a page, menu, button, tab or setting unless the references name it: you cannot see the app, and an invented name sends the author hunting for something that doesn't exist. When the references don't name it, describe the step instead of the interface ("the screen where you add the skill", "the button that confirms it"). Keep "point" short and generic in the same way. For a skill, prefer the actual upload step, its description and a sample result. Copy the skill name, trigger words and purpose from the supplied file. Do not invent commands or capabilities.`}
 
 ${spokenStyle}
 ${spokenFlow}
@@ -144,6 +145,7 @@ export function normalizeSection(s: Record<string, unknown>): Section {
   const design = String(s.design ?? "");
   const known = design === "cover" || (DESIGN_IDS as string[]).includes(design);
   const base = {
+    ...(typeof s.speaker === "string" && VOICES.some(v => v.id === s.speaker) ? { speaker: s.speaker } : {}),
     heading: String(s.heading ?? ""),
     points: (Array.isArray(s.points) ? (s.points as unknown[]) : []).map(String).slice(0, 5),
     narration: String(s.narration ?? ""),

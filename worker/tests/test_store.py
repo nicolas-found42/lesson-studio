@@ -78,3 +78,11 @@ def test_interrupted_job_cannot_overwrite_a_retry(store, tmp_path):
         store.finish_video(job, result(tmp_path), 1, "Ready")
     assert store.get_lesson("l")["stage"] == "video"
     assert not list(store.videos.iterdir())
+
+
+def test_render_keeps_actual_chapters_and_audio_settings(store, tmp_path):
+    chapters = [{"start": 0, "voice": "af_heart"}, {"start": 5.35, "voice": "bf_emma"}]
+    facts = dict(chapters=chapters, music=False, speed="slower", target=30)
+    store.finish_video(store.claim_next_job(), {**result(tmp_path), **facts}, 1, "Ready")
+    video = json.loads(store.db.execute("SELECT body FROM entries WHERE kind='video'").fetchone()[0])
+    assert {key: video[key] for key in facts} == facts

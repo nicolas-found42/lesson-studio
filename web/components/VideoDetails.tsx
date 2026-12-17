@@ -8,14 +8,16 @@ export type VideoFacts = { chosenSeconds: number; speed: SpeedId; slides: number
 /** A short list of the facts about one video: its real length against the length you chose, the voice, captions, pace and look. */
 export default function VideoDetails({ video, facts }: { video: LessonVideo; facts: VideoFacts }) {
   const made = new Date(video.created_at).toLocaleString("en", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
-  const pace = SPEEDS.find((s) => s.id === facts.speed)?.label ?? facts.speed;
+  const pace = SPEEDS.find((s) => s.id === (video.speed ?? facts.speed))?.label ?? facts.speed;
+  const speakers = [...new Set(video.chapters?.map(c => voiceName(c.voice)))];
   const rows: [string, string][] = [
     ["Video length", video.seconds != null ? fmt(video.seconds) : "Unknown"],
-    ["Length you chose", fmt(facts.chosenSeconds)],
-    ["Voice", video.voice ? voiceName(video.voice) : "Unknown"],
+    ["Length you chose", fmt(video.target ?? facts.chosenSeconds)],
+    ["Voice", speakers.join(", ") || (video.voice ? voiceName(video.voice) : "Unknown")],
+    ["Music", video.music == null ? "Unknown" : video.music ? "On" : "Off"],
     ["Captions", video.captions == null ? "Unknown" : video.captions ? "On" : "Off"],
     ["Pace", pace],
-    ["Slides", String(facts.slides)],
+    ["Slides", String(video.chapters?.length ?? facts.slides)],
     ["Template", facts.template],
     ["Made", made],
   ];

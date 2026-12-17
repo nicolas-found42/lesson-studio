@@ -1,3 +1,4 @@
+import { Reviews } from "./reviews";
 import { connection } from "next/server";
 import { cache } from "react";
 import { cookies } from "next/headers";
@@ -50,3 +51,5 @@ export async function apiStore() {
   if (!activeProfile(profile)) return Response.json({ error: "This account is inactive." }, { status: 403 });
   return new Studio(database(), profile.id);
 }
+
+export const authorReviews = cache(async () => new Reviews(database(), (await authorStore()).owner));

@@ -36,11 +36,20 @@ export async function reviewPlan(draft: Plan, idea: Partial<IdeaState>, screens:
     }
   }
 
-  const slides = grounded.sections.map(sec => sec.screen ? sec : roomForShot(sec));
+  const known = [screensCorpus(screens), idea.sources, author].join(" ");
+  const slides = grounded.sections.map((sec, i) => {
+    if (sec.screen || !sec.shot) return sec;
+    if (screens.length || i === 0 || i === grounded.sections.length - 1) {
+      return { ...sec, shot: undefined };
+    }
+    const names = unknownNames(`${sec.shot.capture} ${sec.shot.point}`, known);
+    if (!names.length) return roomForShot(sec);
+    assumptions.push(`Slide ${i + 1} suggests “${names.join("”, “")}”, which I couldn't verify. Check the real screen before pointing to a control.`);
+    return roomForShot({ ...sec, shot: { capture: "Show the step as it appears in your app.", point: "" } });
+  });
   if (!screens.length) return { ...draft, sections: slides, assumptions };
   const moved = keepOrder ? null : reorderNote(screenOrder(slides, screens.length), draft.orderWhy);
   if (moved) assumptions.unshift(moved);
-  const known = [screensCorpus(screens), idea.sources, author].join(" ");
   slides.forEach((sec, i) => {
     const text = [sec.heading, sec.narration, sec.caption, ...sec.points].join(" ");
     for (const name of unknownNames(text, known)) {

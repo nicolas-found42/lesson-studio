@@ -25,7 +25,7 @@ export function meterState(sections: { narration: string }[], st: Pick<LessonSet
   return { words: len.words, goalWords, autoSec: len.auto, targetSec: st.durationSec, verdict, pct: Math.min(100, (len.auto / st.durationSec) * 100), hint };
 }
 
-/** "That's about 213 words over 5 slides." */
+/** "That's about 216 words over 5 slides." */
 export const setupSummary = (st: Pick<LessonSettings, "durationSec" | "speed">) =>
   `That's about ${targetWords(st)} words over ${slideCount(st.durationSec)} slides.`;
 

@@ -4,7 +4,7 @@ import VideoPlayer from "@/components/VideoPlayer";
 import type { LessonVideo } from "@/lib/video-data";
 
 /** Step 6: the approved video, ready to download. Choosing a different one happens on the Review step. */
-export default function PublishedStep({ video, facts, reviewHref }: { video: LessonVideo | null; facts: VideoFacts; reviewHref: string }) {
+export default function PublishedStep({ video, facts, reviewHref, lessonId, current }: { lessonId: string; current: boolean; video: LessonVideo | null; facts: VideoFacts; reviewHref: string }) {
   return (
     <div className="grid gap-6">
       <div className="grid gap-1">
@@ -28,7 +28,11 @@ export default function PublishedStep({ video, facts, reviewHref }: { video: Les
         </div>
       )}
       <p className="rounded-2xl bg-[#f1f3f7] px-4 py-3 text-sm text-ink/80">
-        <strong>Not built yet:</strong> sharing a public link and exporting to Google Drive. For now, download the file.
+        <a className="font-bold text-blue underline" href={`/export/${lessonId}`}>Export slides and how-to guide</a>
+        {video && current && <> · <a className="font-bold text-blue underline" href={`/api/handout/${lessonId}?video=${video.id}`}>Download lesson package</a>
+          <span className="mt-2 block">The ZIP includes the approved MP4, guide and a file manifest for handoff. Studio won’t upload it to Skill Swap.</span>
+        </>}
+        {video && !current && <span className="mt-2 block">Approve a video of the current slides to download a matching package.</span>}
       </p>
     </div>
   );

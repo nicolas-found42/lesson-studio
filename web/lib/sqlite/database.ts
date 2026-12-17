@@ -5,7 +5,7 @@ import { dirname, join, isAbsolute } from "node:path";
 import type { LessonRow } from "@/lib/lesson-view";
 import type { CommentRow } from "@/lib/slides-types";
 import type { Activity, VideoJob } from "@/lib/lesson-steps";
-import type { Section } from "@/lib/ai/prompts";
+import type { Plan, Section } from "@/lib/ai/prompts";
 import type { VideoSummary } from "@/lib/video-data";
 import type { Theme } from "@/lib/theme";
 import { activeProfile } from "@/lib/config";
@@ -49,6 +49,10 @@ export function transaction<T>(db: DatabaseSync, action: () => T) {
     throw error;
   }
 }
+
+type LessonPatch = Partial<Pick<LessonRow, "title" | "stage" | "plan" | "idea" | "settings" | "final_video_id">>;
+type HistoryEntry = { label: string; sections: Section[]; comment?: string; dismiss?: boolean };
+export const KEEP_VERSIONS = 20;
 
 type Entry = {
   comment: CommentRow;
@@ -99,18 +103,42 @@ export class Studio {
     return this.lesson(id)!;
   }
 
-  updateLesson(id: string, patch: Partial<Pick<LessonRow, "title" | "stage" | "plan" | "idea" | "settings" | "final_video_id">>) {
+  updateLesson(id: string, patch: LessonPatch, expectedRevision?: number) {
+    return this.writeLesson(id, patch, expectedRevision) !== null;
+  }
+
+  // Return the exact revision we committed, even if a second tab immediately edits again.
+  savePlan(id: string, patch: LessonPatch & { plan: Plan }, expected: number, history?: HistoryEntry) {
+    if (!Number.isSafeInteger(expected) || expected < 0) return null;
+    try {
+      return this.writeLesson(id, patch, expected, history);
+    } catch {
+      return null; // transaction rolled back, including any version and comment changes
+    }
+  }
+
+  private writeLesson(id: string, patch: LessonPatch, expected?: number, history?: HistoryEntry) {
     return transaction(this.db, () => {
-      const current = this.db.prepare("SELECT body FROM lessons WHERE owner_id=? AND id=?").get(this.owner, id);
-      if (!current) return false;
-      const body = JSON.parse(String(current.body));
-      if (patch.plan && JSON.stringify(body.plan) !== JSON.stringify(patch.plan)) body.plan_rev++;
-      if ((patch.plan || patch.settings) && this.busy(id)) return false;
-      if (patch.final_video_id && !this.entry("video", id, patch.final_video_id)) return false;
-      this.db
-        .prepare("UPDATE lessons SET body=?, updated_at=? WHERE owner_id=? AND id=?")
-        .run(JSON.stringify({ ...body, ...patch }), new Date().toISOString(), this.owner, id);
-      return true;
+      const row = this.db.prepare("SELECT body FROM lessons WHERE owner_id=? AND id=?").get(this.owner, id);
+      if (!row) return null;
+      const current: LessonRow = JSON.parse(String(row.body));
+      let revision = current.plan_rev ?? 0;
+      if (expected !== undefined && revision !== expected) return null;
+      if ((patch.plan || patch.settings) && this.busy(id)) return null;
+      if (patch.final_video_id && !this.entry("video", id, patch.final_video_id)) return null;
+      if (patch.plan && JSON.stringify(current.plan) !== JSON.stringify(patch.plan)) revision++;
+      if (history) {
+        if (history.comment) {
+          if (this.entry("comment", id, history.comment)?.status !== "open") return null;
+          this.change("comment", id, history.comment, { status: "applied" });
+        }
+        this.add("version", id, { snapshot: { label: history.label, sections: history.sections } });
+        this.trimHistory(id, KEEP_VERSIONS);
+        if (history.dismiss) this.dismissComments(id);
+      }
+      this.db.prepare("UPDATE lessons SET body=?, updated_at=? WHERE owner_id=? AND id=?")
+        .run(JSON.stringify({ ...current, ...patch, plan_rev: revision }), new Date().toISOString(), this.owner, id);
+      return revision;
     });
   }
 
@@ -122,10 +150,32 @@ export class Studio {
       .run(JSON.stringify(next), new Date().toISOString(), this.owner, source.id, JSON.stringify(source.idea)).changes > 0;
   }
 
+  private approvedId(row: LessonRow) {
+    if (row.final_video_id === undefined && row.stage === "published") {
+      return this.entries("video", row.id, 1)[0]?.id ?? null;
+    }
+    return row.final_video_id ?? null;
+  }
+
+  private reviewId(video: string) {
+    return this.db.prepare("SELECT review_id FROM draft_reviews WHERE video_id=?").get(video)?.review_id ?? "";
+  }
+
+  // Check the form snapshot under the same write lock as the approval trigger.
+  selectVideo(lesson: string, video: string | null, previous: string | null, review: string) {
+    return transaction(this.db, () => {
+      const row = this.lesson(lesson);
+      if (!row || this.approvedId(row) !== previous) return false;
+      if (video !== null && (!this.entry("video", lesson, video) || this.reviewId(video) !== review)) return false;
+      this.db.prepare(`UPDATE lessons SET body=json_set(body,'$.final_video_id',?,'$.stage',?), updated_at=?
+        WHERE owner_id=? AND id=?`)
+        .run(video, video === null ? row.stage : "published", new Date().toISOString(), this.owner, lesson);
+      return true;
+    });
+  }
+
   clearApproval(lesson: string, video: string) {
-    return this.db.prepare(`UPDATE lessons SET body=json_set(body,'$.final_video_id',NULL), updated_at=?
-      WHERE owner_id=? AND id=? AND json_extract(body,'$.final_video_id')=?`)
-      .run(new Date().toISOString(), this.owner, lesson, video).changes > 0;
+    return this.selectVideo(lesson, null, video, "");
   }
 
   templates() {
@@ -270,13 +320,14 @@ export class Studio {
       .get(this.owner, lesson);
   }
 
-  queue(lesson: string, day: number) {
+  queue(lesson: string, day: number, revision?: number) {
     return transaction(this.db, () => {
       const account = this.db.prepare("SELECT approved, suspended, daily_render_limit FROM accounts WHERE id=?").get(this.owner);
       const row = this.lesson(lesson);
       if (!account || !activeProfile({ approved: !!account.approved, suspended: !!account.suspended }))
         return videoRequestMessage({ message: "suspended" });
       if (!row) return videoRequestMessage({ message: "not_found" });
+      if (revision !== undefined && revision !== (row.plan_rev ?? 0)) return "The script changed. Refresh before rendering.";
       if (!row.plan?.sections.length || !["video", "review", "published"].includes(row.stage))
         return videoRequestMessage({ message: "not_ready" });
       if (this.busy(lesson)) return videoRequestMessage({ message: "already_running" });
@@ -287,10 +338,11 @@ export class Studio {
     });
   }
 
-  deleteVideo(lesson: string, id: string) {
+  deleteVideo(lesson: string, id: string, review = "") {
     const removed = transaction(this.db, () => {
       const item = this.entry("video", lesson, id);
-      if (!item || this.lesson(lesson)?.final_video_id === id) return null;
+      const row = this.lesson(lesson);
+      if (!item || !row || this.approvedId(row) === id || this.reviewId(id) !== review) return null;
       this.db.prepare("DELETE FROM entries WHERE owner_id=? AND id=? AND kind='video'").run(this.owner, id);
       return item.storage_path;
     });

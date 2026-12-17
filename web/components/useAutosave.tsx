@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 
-type Save<T> = (lessonId: string, draft: T) => Promise<{ error?: string } | null>;
+type Save<T> = (lessonId: string, draft: T, revision: number) => Promise<{ error?: string; revision?: number }>;
 
-export function useAutosave<T>(lessonId: string, draft: T, persist: Save<T>) {
+export function useAutosave<T>(lessonId: string, draft: T, persist: Save<T>, revision: number) {
+  const [sourceRevision, setRevision] = useState(revision);
   const json = JSON.stringify(draft);
   const [saved, setSaved] = useState(json);
   const [writing, setWriting] = useState(false);
@@ -17,17 +18,28 @@ export function useAutosave<T>(lessonId: string, draft: T, persist: Save<T>) {
     if (!dirty || writing || error) return;
     const timer = setTimeout(async () => {
       setWriting(true);
-      const result = await persist(lessonId, draft).catch(() => ({ error: "Couldn't save. Check your connection." }));
-      if (result?.error) setFailure({ json, message: result.error });
+      const result: Awaited<ReturnType<Save<T>>> = await persist(lessonId, draft, sourceRevision).catch(() => ({ error: "Couldn't save. Check your connection." }));
+      if (result.error || result.revision === undefined) setFailure({ json, message: result.error ?? "Couldn’t confirm the saved revision. Refresh before continuing." });
       else {
+        setRevision(result.revision);
         setSaved(json);
         setFailure(null);
       }
       setWriting(false);
     }, 700);
     return () => clearTimeout(timer);
-  }, [dirty, writing, error, draft, json, lessonId, persist]);
+  }, [dirty, writing, error, draft, json, lessonId, persist, sourceRevision]);
 
+  useUnsavedWarning(dirty);
+
+  return {
+    dirty, json, revision: sourceRevision, error: dirty ? error : null,
+    retry: () => setFailure(null),
+    accept: (next: T, revision: number) => { setRevision(revision); setSaved(JSON.stringify(next)); setFailure(null); },
+  };
+}
+
+export function useUnsavedWarning(dirty: boolean) {
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -45,12 +57,6 @@ export function useAutosave<T>(lessonId: string, draft: T, persist: Save<T>) {
       document.removeEventListener("click", checkLink, true);
     };
   }, [dirty]);
-
-  return {
-    dirty, json, error: dirty ? error : null,
-    retry: () => setFailure(null),
-    accept: (next: T) => { setSaved(JSON.stringify(next)); setFailure(null); },
-  };
 }
 
 export function SaveStatus({ dirty, error, retry }: { dirty: boolean; error: string | null; retry: () => void }) {

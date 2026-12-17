@@ -99,3 +99,15 @@ The defaults live in the [provider selector](web/lib/ai/provider.ts) and [Anthro
 ## Checks
 
 Run `npm run lint`, `npx next typegen`, `npx tsc --noEmit`, `npm test` and `npm run build` in web/. Run `python -m pytest -q` in worker/ using its virtual environment.
+
+### Editing and reviewing a draft video
+
+Open **Review → Edit or make another video** to change the current narration. Select a slide or seek in the matching render, change the words or speaker, and save. Older videos without chapter times use estimated slide times. The default voice applies to slides without an override. You can reset all overrides together, change the pace or turn off background music. **Make the video** creates a separate render and counts toward the normal daily limit.
+
+To get feedback, open **Share draft** on one unapproved video. Enter an existing active Studio account on this installation. That account can play and save the video and leave timed comments under **Home → Shared with you for review**. Studio sends no email. The reviewer cannot see lesson files or other versions. Ending review, deleting the render or approving it deletes the review thread and stops further access. Copies already saved by the reviewer remain outside Studio. Use trusted accounts on a shared installation. A loopback-only server is accessible only on its host.
+
+### Skill Swap files and handoff
+
+**New → Add a skill or file** accepts a local Skill Swap skill-detail JSON response containing the skill and its versions. Studio reads the current approved, unwithdrawn version’s name, description and instructions. Only a single untrimmed Skill Swap reference carries its release identifiers into the handoff. These identifiers come from the selected file. Studio does not authenticate the export or check for later revocations.
+
+Download the how-to guide from **Slides → Export**. After approving a render of the current script, **Published → Download lesson package** saves a ZIP with the guide, MP4 and a JSON manifest containing the video SHA-256 and available source identifiers. This is a local transfer file. No Skill Swap account is connected and no remote publication occurs.

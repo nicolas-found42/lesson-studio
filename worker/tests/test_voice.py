@@ -77,3 +77,18 @@ def test_offline_voice_covers_expanded_words_and_batch_joins(tmp_path, monkeypat
         duration = wav.getnframes() / wav.getframerate()
     assert all(0 <= w["t"] < w["t"] + w["d"] <= duration for w in words)
     assert all(a["t"] + a["d"] <= b["t"] + 1e-6 for a, b in zip(words, words[1:]))
+
+
+def test_slide_voice_override_rerecords_only_that_slide(tmp_path, monkeypatch):
+    seen = []
+
+    def record(text, name, speed, path):
+        seen.append((text, name))
+        path.write_bytes(b"wave")
+        return [{"w": text, "t": 0, "d": 1}]
+
+    monkeypatch.setattr(voice, "record", record)
+    paths = [str(tmp_path / f"{n}.wav") for n in range(2)]
+    voice.speak_all(["one", "two"], "af_heart", 0.9, paths)
+    voice.speak_all(["one", "two"], ["af_heart", "bf_emma"], 0.9, paths)
+    assert seen == [("one", "af_heart"), ("two", "af_heart"), ("two", "bf_emma")]

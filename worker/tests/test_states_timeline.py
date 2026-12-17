@@ -179,3 +179,14 @@ def test_a_theme_travels_with_every_picture_request():
     assert "theme" not in plain.request()
     themed = State(content={"design": "cards"}, reveal=1, show_note=True, page=2, theme={"name": "Acme"})
     assert themed.request()["theme"] == {"name": "Acme"}
+
+
+def test_short_slide_finishes_reveals_and_transition_before_next_voice():
+    entry = Entry(0, [0, 1, 2, 3], [{"start": True}] + [{"words": ["late"]}] * 3)
+    timings = [{"t": 0.15, "d": 0.1, "w": "late"}]
+    tl = build_timeline([entry, entry], [0.25, 0.25], [timings, timings])
+    a, b = tl.slides
+    assert a.camera_end <= b.voice_start
+    assert a.state_times == sorted(set(a.state_times))
+    assert a.state_times[-1] <= a.voice_start + 0.25
+    assert tl.captions[0].end <= b.start

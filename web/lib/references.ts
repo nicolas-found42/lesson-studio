@@ -3,6 +3,7 @@
 
 export type Reference = {
   id: string;
+  release?: import("./skill-release").Release;
   kind: "skill" | "file" | "note";
   name: string;
   /** What it is for, when the file says (a skill's description). */
@@ -21,7 +22,7 @@ export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 /** Largest single file read out of a zip. */
 export const MAX_ENTRY_BYTES = 200 * 1024;
 
-export const ACCEPTED_TYPES = ".md,.markdown,.txt,.zip,.skill";
+export const ACCEPTED_TYPES = ".md,.markdown,.txt,.zip,.skill,.json";
 
 /** Splits a file that starts with `---` front matter into its fields and the rest. Handles quotes and folded lines. */
 export function parseFrontMatter(text: string): { meta: Record<string, string>; body: string } {

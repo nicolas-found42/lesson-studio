@@ -262,3 +262,8 @@ describe("a published lesson with no approved video", () => {
     expect(describeLesson({ stage: "published", hasProposals: true, hasPlan: true, activities: [], nowMs: 0 }).now.kind).toBe("done");
   });
 });
+
+it("a completed render supersedes a stale video failure", () => {
+  const activities = [act({ state: "error", step: "video", message: "No update" })];
+  expect(describeLesson({ ...video, activities, job: job({ state: "done" }) }).now.kind).toBe("your-turn");
+});

@@ -5,15 +5,15 @@ import { writingProvider } from "@/lib/ai/writing-choice";
 import { revalidatePath } from "next/cache";
 import { aiErrorMessage } from "@/lib/ai/errors";
 import { logDone, seconds, startActivity } from "@/lib/events";
-import { whyNotEditable } from "@/lib/lesson-guard";
+import { changedScript, submittedRevision, whyNotEditable } from "@/lib/lesson-guard";
 import { advanceStage } from "@/lib/lesson-steps";
 import { reviseSlide } from "@/lib/ai/provider";
 import { normalizePlan, normalizeSection, type Plan, type Section } from "@/lib/ai/prompts";
 import type { LessonRow } from "@/lib/lesson-view";
 import { approvalProblems } from "@/lib/outline";
-import { applyRevision, diffSections } from "@/lib/slides-edit";
+import { applyRevision, currentSuggestion, diffSections } from "@/lib/slides-edit";
 import { isTemplateId } from "@/lib/templates";
-import { fetchComments, fetchVersions, saveVersion } from "@/lib/slides-data";
+import { fetchComments, fetchVersions } from "@/lib/slides-data";
 import type { SlidesResult } from "@/lib/slides-types";
 import { authorStore } from "@/lib/sqlite/server";
 import { DEFAULTS, MAX_SLIDES, slideCount, targetWords } from "@/lib/timing";
@@ -35,13 +35,6 @@ async function slidesLesson(id: string): Promise<{ row: LessonRow & { plan: Plan
   return { row: row as LessonRow & { plan: Plan }, store };
 }
 
-async function setSections(store: Db, row: LessonRow & { plan: Plan }, sections: Section[]): Promise<string | null> {
-  if (!store.updateLesson(row.id,{ plan: { ...row.plan, sections } })) {
-    return "Couldn't save the change. Try again.";
-  }
-  return null;
-}
-
 const cleanSections = (raw: unknown, title: string): Section[] | null => {
   if (JSON.stringify(raw ?? null).length > MAX_CHARS) return null;
   const plan = normalizePlan({ title, sections: raw }, title);
@@ -49,28 +42,29 @@ const cleanSections = (raw: unknown, title: string): Section[] | null => {
 };
 
 /** Autosave while the user edits slides. */
-export async function saveSlides(lessonId: string, sections: unknown): Promise<SlidesResult> {
+export async function saveSlides(lessonId: string, sections: unknown, revision: number): Promise<SlidesResult> {
   const found = await slidesLesson(String(lessonId));
   if ("error" in found) return found;
   const clean = cleanSections(sections, found.row.title);
   if (!clean) return { error: `Keep between 2 and ${MAX_SLIDES} slides.` };
-  const error = await setSections(found.store, found.row, clean);
-  return error ? { error } : {};
+  const saved = found.store.savePlan(found.row.id, { plan: { ...found.row.plan, sections: clean } }, revision);
+  return saved === null ? { error: changedScript } : { revision: saved };
 }
 
 /** "Ask Claude to change this": proposes a change to one slide. Nothing is applied until the user accepts. */
-export async function askForChange(lessonId: string, slideIndex: number, instruction: string, selectedText: string): Promise<SlidesResult> {
+export async function askForChange(lessonId: string, slideIndex: number, instruction: string, selectedText: string, revision: number): Promise<SlidesResult> {
   const found = await slidesLesson(String(lessonId));
   if ("error" in found) return found;
   const { row, store } = found;
 
+  if (revision !== (row.plan_rev ?? 0)) return { error: changedScript };
   const text = String(instruction ?? "").trim().slice(0, MAX_INSTRUCTION);
   const selected = String(selectedText ?? "").trim().slice(0, 500);
   const section = row.plan.sections[slideIndex];
   if (!Number.isInteger(slideIndex) || !section) return { error: "Pick a slide first." };
   if (!text) return { error: "Describe what should change." };
 
-  const commentId = store.add("comment",row.id,{slide_index:slideIndex,body:text,range:selected ? {selectedText:selected} : null,status:"open",patch:null});
+  const commentId = store.add("comment",row.id,{slide_index:slideIndex,original:section,body:text,range:selected ? {selectedText:selected} : null,status:"open",patch:null});
   const drop = () => store.dropComment(row.id,commentId);
 
   const settings = { ...DEFAULTS, ...(row.settings ?? {}) };
@@ -119,10 +113,8 @@ export async function askForChange(lessonId: string, slideIndex: number, instruc
   return { comments: await fetchComments(store, row.id) };
 }
 
-const versionError = { error: "Couldn't save a copy to version history. Your slides haven't changed. Try again." };
-
 /** Accept or dismiss a proposed change. Accepting saves the old slides as a version first, so it can be undone. */
-export async function resolveChange(lessonId: string, commentId: string, accept: boolean): Promise<SlidesResult> {
+export async function resolveChange(lessonId: string, commentId: string, accept: boolean, revision: number): Promise<SlidesResult> {
   const found = await slidesLesson(String(lessonId));
   if ("error" in found) return found;
   const { row, store } = found;
@@ -140,21 +132,22 @@ export async function resolveChange(lessonId: string, commentId: string, accept:
   const current = row.plan.sections[comment.slide_index];
   if (!current || !comment.patch) return { error: "That slide no longer exists." };
 
-  if (!await saveVersion(store, row.id, `Before: ${comment.body.slice(0, 50)}`, row.plan.sections)) {
-    return versionError;
+  if (!currentSuggestion(comment, row.plan.sections)) {
+    return { error: "This suggestion was made for different text. Dismiss it and ask again." };
   }
   const sections = [...row.plan.sections];
   sections[comment.slide_index] = applyRevision(current, normalizeSection(comment.patch));
-  const error = await setSections(store, row, sections);
-  if (error) return { error };
-  if (!store.change("comment",row.id,comment.id,{status:"applied"})) return { sections, error: "The slide was saved. Dismiss the suggestion to close it." };
+  const saved = store.savePlan(row.id, { plan: { ...row.plan, sections } }, revision, {
+    label: `Before: ${comment.body.slice(0, 50)}`, sections: row.plan.sections, comment: comment.id,
+  });
+  if (saved === null) return { error: changedScript };
   await logDone(store, row.id, "slides", `Applied a suggestion to slide ${comment.slide_index + 1}`, "The earlier version is saved in Version history.");
   revalidatePath(`/lessons/${row.id}`);
-  return { sections, comments: await fetchComments(store, row.id), versions: await fetchVersions(store, row.id) };
+  return { sections, revision: saved, comments: await fetchComments(store, row.id), versions: await fetchVersions(store, row.id) };
 }
 
 /** Go back to an earlier version. The current slides are saved as a version first. */
-export async function restoreVersion(lessonId: string, versionId: string): Promise<SlidesResult> {
+export async function restoreVersion(lessonId: string, versionId: string, revision: number): Promise<SlidesResult> {
   const found = await slidesLesson(String(lessonId));
   if ("error" in found) return found;
   const { row, store } = found;
@@ -163,14 +156,13 @@ export async function restoreVersion(lessonId: string, versionId: string): Promi
   const restored = cleanSections(version?.snapshot.sections,row.title);
   if (!restored) return { error: "That version couldn't be restored." };
 
-  if (!await saveVersion(store, row.id, "Before restoring an earlier version", row.plan.sections)) {
-    return versionError;
-  }
-  const error = await setSections(store, row, restored);
-  if (error) return { error };
+  const saved = store.savePlan(row.id, { plan: { ...row.plan, sections: restored } }, revision, {
+    label: "Before restoring an earlier version", sections: row.plan.sections,
+  });
+  if (saved === null) return { error: changedScript };
   await logDone(store, row.id, "slides", "Restored an earlier version", "Your previous slides are saved in Version history.");
   revalidatePath(`/lessons/${row.id}`);
-  return { sections: restored, versions: await fetchVersions(store, row.id) };
+  return { sections: restored, revision: saved, versions: await fetchVersions(store, row.id) };
 }
 
 /** "Approve slides": moves on to the Video step. */
@@ -188,13 +180,10 @@ export async function approveSlides(_prev: FormState, fd: FormData): Promise<For
   const problems = approvalProblems({ ...row.plan, sections });
   if (problems.length) return { error: problems.join(" ") };
 
-  if (!await saveVersion(store, row.id, "Approved slides", sections)) {
-    return versionError;
-  }
-  if (!store.updateLesson(row.id,{ stage: advanceStage(row.stage, "video"), plan: { ...row.plan, sections } })) {
-    return { error: "Couldn't approve the slides. Try again." };
-  }
-  store.dismissComments(row.id);
+  const saved = store.savePlan(row.id, {
+    stage: advanceStage(row.stage, "video"), plan: { ...row.plan, sections },
+  }, submittedRevision(fd), { label: "Approved slides", sections, dismiss: true });
+  if (saved === null) return { error: changedScript };
   await logDone(store, row.id, "slides", "Slides approved", `${sections.length} slides`);
   revalidatePath(`/lessons/${row.id}`);
   return null;
