@@ -196,7 +196,15 @@ export async function writePlan(ai: AIProvider, input: PlanPromptInput, trace?: 
 
   if (!scriptFits(plan.sections, input.settings)) {
     if (trace) { trace.fitted = true; trace.calls++; }
-    plan = { ...plan, sections: applyFit(plan.sections, await ai.json({ kind: "fit", sections: plan.sections, prompt: fitPrompt(plan.sections, input.settings) })) };
+    const answer = await ai.json({ kind: "fit", sections: plan.sections, prompt: fitPrompt(plan.sections, input.settings, input.sources) });
+    const fitted = { ...plan, sections: applyFit(plan.sections, answer) };
+    const target = targetWords(input.settings, plan.sections.length);
+    const distance = (candidate: Plan) => Math.abs(totalWords(candidate) - target);
+    // A length pass must improve timing without introducing new script problems.
+    const prior = new Set(planProblems(plan, input.settings));
+    if (distance(fitted) < distance(plan) && planProblems(fitted, input.settings).every(p => prior.has(p))) {
+      plan = fitted;
+    }
   }
   plan = clampPlan(plan);
   if (trace) trace.finalProblems = planProblems(plan, input.settings);

@@ -45,6 +45,29 @@ describe("writePlan check-and-repair", () => {
     expect(trace).toMatchObject({ calls: 1, repaired: false, firstProblems: [], finalProblems: [] });
   });
 
+  it("leaves a short opening and closing alone when the demonstration needs more time", async () => {
+    const answer = goodAnswer();
+    const counts = [14, 58, 68, 55, 18];
+    answer.sections.forEach((s, i) => { s.narration = say(counts[i]); });
+    const t = scripted([answer]);
+    const trace = newTrace();
+    const plan = await writePlan(t.ai, input, trace);
+    expect(trace).toMatchObject({ calls: 1, repaired: false, fitted: false, finalProblems: [] });
+    expect(plan?.sections.map((s) => words(s.narration))).toEqual(counts);
+  });
+
+  it("fits an underlength lesson without asking for padding on every slide", async () => {
+    const answer = goodAnswer();
+    answer.sections.forEach((s) => { s.narration = say(25); });
+    const t = scripted([answer, [14, 58, 68, 55, 18].map(say)]);
+    const plan = await writePlan(t.ai, { ...input, sources: "Use the daily meeting to name blockers." });
+    expect(t.prompts).toHaveLength(2);
+    expect(t.prompts[1]).toContain("<references>\nUse the daily meeting to name blockers.");
+    expect(t.prompts[1]).toContain("Never pad the opening");
+    expect(t.prompts[1]).toContain("whole voiceover");
+    expect(plan?.sections[0].narration).toBe(say(14));
+  });
+
   it("tells the model what was wrong and uses the fixed answer", async () => {
     const t = scripted([tooFew(), goodAnswer()]);
     const trace = newTrace();
@@ -131,4 +154,16 @@ describe("reviseSlide retry", () => {
     const out = await reviseSlide(scripted([long]).ai, { section: slide, instruction: "expand", narrationWords: 20 });
     expect(words(out!.cards![0].body ?? "")).toBeLessThanOrEqual(26);
   });
+});
+
+it("retains a usable script when a length rewrite is malformed, less accurate or introduces placeholders", async () => {
+  const a = goodAnswer();
+  a.sections.forEach(s => { s.narration = say(25); });
+  const ok = [14, 58, 68, 55, 18].map(say);
+  for (const bad of [[{}, ...ok.slice(1)], ["  ", ...ok.slice(1)], ["TBD", ...ok.slice(1)], ok.map(() => say(18))]) {
+    const trace = newTrace();
+    const result = await writePlan(scripted([a, bad]).ai, input, trace);
+    expect(trace.fitted).toBe(true);
+    expect(result?.sections.map(s => s.narration)).toEqual(a.sections.map(s => s.narration));
+  }
 });

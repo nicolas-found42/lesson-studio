@@ -1,9 +1,9 @@
 // Writing prompts, ported from Lesson Studio 2.html (proposeIdeas, writePlan, fitScript, normalizeSection).
-// Wording is kept as in the artifact. The slide-design rules now come from the static table in lib/designs.ts.
+// The slide-design rules come from the static table in lib/designs.ts.
 import { DESIGN_IDS, DESIGNS, type Card, type SlideContent } from "@/lib/designs";
 import { normalizeOverrides } from "@/lib/element-style";
 import { normalizeExtras } from "@/lib/extras";
-import { fmt, lengths, MAX_SLIDES, slideCount, targetWords, words, type LessonSettings } from "@/lib/timing";
+import { lengths, MAX_SLIDES, slideCount, targetWords, words, type LessonSettings } from "@/lib/timing";
 import { normalizeShot, type Shot } from "@/lib/shots";
 import { MAX_SCREENS, screensBlock, type Screen } from "@/lib/screens";
 import { CLAUDE_KNOWLEDGE } from "@/lib/claude-knowledge";
@@ -39,6 +39,7 @@ ${idea}
 Each lesson runs 1 to 3 minutes (the exact length is chosen later).
 ${referencesBlock(sources)}${feedback ? `\nEarlier suggestions:\n${prev}\n\nThe user's feedback on them:\n${feedback}\n\nUse the feedback. Don't repeat earlier suggestions.\n` : ""}
 Propose 3 distinct micro-lesson concepts that each fit the time.
+Write each hook as one sentence you could say to a colleague. Start with the specific task or a question the viewer needs answered. Skip greetings, sales pitches and invented stories.
 Reply with only a JSON array of 3 objects:
 [{"title": "max 8 words", "hook": "the opening line the narrator says", "objective": "After this lesson, the learner can ...", "audience": "who it is for", "angle": "one sentence on why this approach works"}]`;
 }
@@ -89,24 +90,46 @@ export type PlanPromptInput = {
   keepOrder?: boolean;
 };
 
+const spokenStyle = `Write for someone listening while they work. Sound like a colleague sitting next to them.
+- Use contractions and everyday verbs. Give each action its own sentence. Read each sentence in one breath. Use punctuation for pauses, no stage directions.
+- Use the exact words someone would say, type or click. Don't guess where a control sits or how quickly something happens.
+- Cut slide announcements, slogans, praise and stock transitions like "in this lesson" or "now you know".`;
+
+const spokenFlow = `Before returning the JSON, read just the narration as one conversation. Make these edits:
+- Start in the middle of the task. When the source gives a worked example, quote its first line in your opening sentence. Ask the question it raises. Skip introductions and generic benefits.
+- Walk through the same example. Say the exact words the learner can use, and explain why they help. End the walkthrough as soon as the learner takes the final action.
+- Save the result for the closing slide. Give one simple way to check it. Delete anything the previous slide already said. Never stretch a sentence just to hit a word count.`;
+
+// Leave room for a demonstration between a brief opening and a short close.
+function narrationBudget(total: number, count: number) {
+  const goal = `Aim for about ${total} words across the whole voiceover. Write ${Math.ceil(total * 0.9)} to ${Math.floor(total * 1.05)} words in total.`;
+  if (count < 3) return goal;
+  const bookend = Math.round(0.75 * total / count);
+  const middle = Math.round((total - 2 * bookend) / (count - 2));
+  return `${goal}
+As a guide, allow ${bookend} words each for the opening and closing, and about ${middle} per teaching slide. Vary slide lengths to suit the steps.`;
+}
+
 export function planPrompt({ proposal: p, idea, settings: st, note, currentPlan, sources, screens, keepOrder }: PlanPromptInput): string {
-  const n = slideCount(st.durationSec), total = targetWords(st, n), budget = Math.round(total / n);
+  const n = slideCount(st.durationSec), total = targetWords(st, n);
   return `Write the outline and narration for a micro-lesson video.
 
 Lesson: ${p.title ?? ""}
 Objective: ${p.objective ?? ""}
 Audience: ${p.audience ?? ""}
-Opening hook: ${p.hook ?? ""}
+Opening idea (adapt it to the sources): ${p.hook ?? ""}
 Original idea: ${idea}
 ${CLAUDE_KNOWLEDGE}
 ${referencesBlock(sources)}${teachingArc(!!sources?.trim(), screens?.length ?? 0)}${screens?.length ? screensRules(screens, !!keepOrder) : ""}${sources ? `\nBase the lesson on the references. List anything you had to assume in "assumptions".\n` : ""}${note ? `\nChanges the user asked for:\n${note}\n` : ""}${currentPlan && note ? `\nCurrent draft to revise:\n${JSON.stringify({ title: currentPlan.title, sections: currentPlan.sections.map(forAi) }).slice(0, 12000)}\n` : ""}
 Rules:
 - Exactly ${n} sections. Each section becomes one slide.
-- Each narration is ${budget - 5} to ${budget} words, so the total is about ${total} words (${fmt(st.durationSec)} of speech). Count the words: going over makes the video too long.
-- Section 1 is the hook. The last section is a short recap with one action to take.
+- ${narrationBudget(total, n)}
 ${designRulesText()}
-- narration: what the voiceover says for this slide. Conversational, second person, no stage directions.
+- narration: only the words to speak on this slide.
 ${screens?.length ? '- Screenshots: the author already captured the real screens (see above), so do NOT add "shot" to any slide.' : `- Screenshots: when the lesson teaches someone to do something in an app or website (go here, click this, switch that on), add "shot" to the slide where it happens: {"capture": "what the screen should show", "point": "the one thing to point at"}. When the lesson is a how-to in an app or website, put "shot" on EVERY slide between the hook and the recap that tells the viewer to do something on screen, so each step has a picture. Leave it out only of slides that are pure explanation with nothing to look at. At most one per slide, never on the hook or the recap. Describe the screen in plain words. NEVER name a page, menu, button, tab or setting unless the references name it: you cannot see the app, and an invented name sends the author hunting for something that doesn't exist. When the references don't name it, describe the step instead of the interface ("the screen where you add the skill", "the button that confirms it"). Keep "point" short and generic in the same way.`}
+
+${spokenStyle}
+${spokenFlow}
 
 Reply with only JSON:
 {"title": "...", "objective": "...", "assumptions": ["..."], ${screens?.length ? '"order_why": "only if you changed the order of the screens: one plain sentence on why", ' : ""}"sections": [{"design": "cover", "heading": "...", "points": ["..."], "narration": "..."}, {"design": "...", "heading": "...", "subtitle": "...", "cards": [{"title": "...", "body": "...", "items": ["..."]}], "note": "...", "narration": "...", ${sources?.trim() ? '"source": "a word-for-word quote from the references", ' : ""}${screens?.length ? '"screen": 1, "caption": "...", ' : ""}"shot": {"capture": "...", "point": "..."}}]}`;
@@ -160,13 +183,15 @@ export function scriptFits(sections: { narration: string }[], st: Pick<LessonSet
   return total <= target * 1.05 && total >= target * 0.9;
 }
 
-export function fitPrompt(sections: Section[], st: Pick<LessonSettings, "durationSec" | "speed">): string {
+export function fitPrompt(sections: Section[], st: Pick<LessonSettings, "durationSec" | "speed">, sources?: string): string {
   const target = targetWords(st, sections.length);
   const total = lengths(sections, st.speed).words;
-  const budget = Math.round(target / sections.length);
-  return `This micro-lesson voiceover is ${total} words. It must be ${target} words (${fmt(st.durationSec)} of speech).
-Rewrite only the narration of each slide so each one is ${budget - 5} to ${budget} words. Keep the meaning, facts, order and tone. Count the words.
-
+  return `This micro-lesson voiceover is ${total} words. ${narrationBudget(target, sections.length)}
+Rewrite only the narration. Vary slide lengths. Keep every fact, example and action on its original slide.
+${total > target ? "Cut repetition and long introductions first." : "Use the existing details to explain the hardest step more clearly. Never pad the opening or recap, or invent details to fill time."}
+${spokenStyle}
+${spokenFlow}
+${referencesBlock(sources)}
 ${JSON.stringify(sections.map((s, i) => ({ slide: i + 1, heading: s.heading, words: words(s.narration), narration: s.narration })))}
 
 Reply with only a JSON array of ${sections.length} narration strings, in slide order.`;
@@ -174,7 +199,8 @@ Reply with only a JSON array of ${sections.length} narration strings, in slide o
 
 export function applyFit(sections: Section[], out: unknown): Section[] {
   if (!Array.isArray(out) || out.length !== sections.length) return sections;
-  return sections.map((s, i) => ({ ...s, narration: String(out[i] || s.narration) }));
+  if (out.some(line => typeof line !== "string" || !line.trim())) return sections;
+  return sections.map((s, i) => ({ ...s, narration: out[i].trim() }));
 }
 
 // ---------- changing one slide from a comment ----------
@@ -208,6 +234,8 @@ ${JSON.stringify(forAi(section))}
 Rules:
 - Change only what the request needs. Keep the design "${section.design}" unless the request asks for another.
 - Keep the voiceover about ${narrationWords} words so the video length doesn't shift. It explains the slide in its own words and doesn't read it out.
+- If the request changes the voiceover, follow this guidance.
+${spokenStyle}
 - Slide designs, if you must switch (id: what it holds):
 ${designRulesText()}
 - Same JSON shape as the slide above.
@@ -254,15 +282,15 @@ export function teachingArc(hasReferences: boolean, screenCount: number): string
     ? `- Every slide that explains something (all except the hook, the recap and the screenshot steps) has a "source": a word-for-word quote of 5 to 20 words copied from the references: the line the main point of the slide comes from, so the slide says the same thing as the quote. If you can't find a quote for a point, leave the point out. Never paraphrase inside "source".`
     : `- There are no references, so teach only what the idea and the author's notes say. Do not add facts about how the thing works that they don't give; list any you needed in "assumptions".`;
   return `
-Make the lesson usable by someone who did not build this and has never used it. Teaching is more than showing where to click. Build the slides in this arc, in this order. When there are fewer slides than parts, drop parts from the END of this list first (keep the first three):
+Make the lesson usable by someone who did not build this and has never used it. Teaching is more than showing where to click. Use this arc as a guide. For a short lesson, combine the problem and explanation, demonstrate the steps, then show the result. Never drop the task to fit the introduction.
 1. The hook (section 1).
-2. Why: the problem this solves and who has it, in plain words, with one concrete situation.
+2. Why: the problem this solves, using only situations the author or references describe.
 3. What it is: one plain sentence, then how it works in 2 to 4 short steps.
 4. Before you start: what you need, and what to give it.
 5. Do it: ${screenCount ? "the screenshot steps, in order (see the screen rules below)" : "the steps, one per slide, in the order a person does them"}.
 6. What you get back: what a good result looks like, and how to tell.
 7. Watch out for: the mistakes people make, only if the references or the author name them.
-8. The recap (last section): what they can now do, and one thing to do next.
+8. Close with one way to check the result or try the task.
 Rules:
 - Each explaining slide is full and specific: real content from the references, not a few keywords or a restated heading. Use a design with cards for it.
 - Use the references' own terms for modes, inputs and outputs, and say what each one means the first time it appears.
@@ -286,7 +314,7 @@ ${order}
 - Say what a click does only if the author's note or the references say so. Otherwise say only where to click ("open the Add dropdown"), not what it does or adds. Do not invent a step the screens and references don't show.
 - The heading is the step, in a few words ("Open the Skills page"), written only from what the screen shows and what the author said. Never name a page, menu, button or setting that isn't written above.
 - "caption": one sentence, max 22 words, shown under the picture. It says what to do on this screen and why it matters, so the slide teaches even with the sound off. Don't repeat the heading.
-- The narration tells the viewer what to do on that screen, in the order they would do it, and links to the next step ("Next you'll open ...") when there is one.
+- The narration tells the viewer what to do on that screen, in the order they would do it, without announcing the next slide.
 - The recap slide says what the viewer now has done, and the one thing to do next.
 - Do not mention the screenshots themselves ("as you can see in the picture").
 `;

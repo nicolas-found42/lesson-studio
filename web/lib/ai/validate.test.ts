@@ -40,12 +40,12 @@ describe("planProblems", () => {
     expect(planProblems(p, st)).toContain('Slide 1 must use the "cover" design.');
   });
 
-  it("catches a voiceover that is far too long or short, and says the target", () => {
+  it("flags overloaded slides and underexplained steps without prescribing equal lengths", () => {
     const p = good();
     p.sections[1] = { ...p.sections[1], narration: say(budget * 2) };
     p.sections[2] = { ...p.sections[2], narration: say(5) };
     const problems = planProblems(p, st);
-    expect(problems.some((x) => x.startsWith(`Slide 2's voiceover is ${budget * 2} words`) && x.includes(`${budget - 5} to ${budget}`))).toBe(true);
+    expect(problems.some((x) => x.startsWith(`Slide 2's voiceover is ${budget * 2} words`) && x.includes("Shorten it"))).toBe(true);
     expect(problems.some((x) => x.startsWith("Slide 3's voiceover is 5 words"))).toBe(true);
   });
 
