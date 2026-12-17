@@ -1,12 +1,10 @@
 import os
-import threading
-import time
 
 import pytest
 
 from render import worker
 from render.store import StoreError
-from render.worker import Heartbeat, Reporter, friendly_error, load_settings, parse_env, process_job, run_forever, run_once
+from render.worker import Reporter, friendly_error, process_job, run_forever
 
 
 class FakeStore:
@@ -28,6 +26,10 @@ class FakeStore:
         self._do("get_lesson", lesson_id)
         return self.lesson
 
+    def download_slide_image(self, path):
+        self._do("download_slide_image", path)
+        return b"image"
+
     def get_template(self, template_id):
         self._do("get_template", template_id)
         return getattr(self, "template", None)
@@ -42,19 +44,9 @@ class FakeStore:
     def update_job(self, job_id, **fields):
         self._do("update_job", fields.get("state"), fields.get("message"), fields.get("progress"))
 
-    def upload_video(self, path, file_path):
-        self._do("upload_video", path)
-
-    def insert_video(self, lesson_id, owner_id, path, seconds, voice, captions, plan_rev=None):
-        self._do("insert_video", path, seconds, voice, captions)
-        self.plan_revs = getattr(self, "plan_revs", []) + [plan_rev]
-        return "V1"
-
-    def set_stage(self, lesson_id, stage):
-        self._do("set_stage", stage)
-
-    def insert_usage(self, user_id, video_id):
-        self._do("insert_usage", video_id)
+    def finish_video(self, job, result, plan_rev, summary):
+        self._do("finish_video", job, result["seconds"], summary)
+        self.plan_revs = [plan_rev]
 
     def fail_stale_jobs(self, older_than_sec):
         self._do("fail_stale_jobs", older_than_sec)
@@ -69,7 +61,7 @@ class FakeStore:
 
 
 JOB = {"id": "J1", "lesson_id": "L1", "owner_id": "U1"}
-LESSON = {"id": "L1", "title": "My lesson", "stage": "video", "plan": {"title": "T", "sections": [{"narration": "a"}, {"narration": "b"}]}, "settings": {"voice": "v"}}
+LESSON = {"id": "L1", "owner_id": "U1", "title": "My lesson", "stage": "video", "plan": {"title": "T", "sections": [{"narration": "a"}, {"narration": "b"}]}, "settings": {"voice": "v"}}
 
 
 def fake_render(plan, out_dir, app_url, token, on_progress=None, **_):
@@ -77,7 +69,7 @@ def fake_render(plan, out_dir, app_url, token, on_progress=None, **_):
     open(os.path.join(out_dir, "lesson.mp4"), "wb").write(b"x")
     if on_progress:
         on_progress("video", 0.5, "Drawing the video")
-    return {"mp4": os.path.join(out_dir, "lesson.mp4"), "seconds": 95.6, "bytes": 10_400_000, "voice": "en-US-JennyNeural", "captions": True, "took": 120}
+    return {"mp4": os.path.join(out_dir, "lesson.mp4"), "seconds": 95.6, "bytes": 10_400_000, "voice": "af_heart", "captions": True, "took": 120}
 
 
 def run(store, render=fake_render, tmp="."):
@@ -86,50 +78,14 @@ def run(store, render=fake_render, tmp="."):
     return ok, logs
 
 
-# ---------- settings ----------
-
-def test_parse_env_handles_comments_blanks_quotes_and_spaces():
-    out = parse_env('# comment\n\nA=1\n B = two \nC="quoted"\nD=\'single\'\nnot a line\nE=a=b\n')
-    assert out == {"A": "1", "B": "two", "C": "quoted", "D": "single", "E": "a=b"}
-
-
-def test_settings_come_from_the_apps_env_then_the_secret_file_and_the_environment_wins(tmp_path, monkeypatch):
-    for k in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "RENDER_TOKEN", "APP_URL", "WORK_DIR"):
-        monkeypatch.delenv(k, raising=False)
-    root = tmp_path / "Lesson Studio" / "worker"
-    (tmp_path / "Lesson Studio" / "web").mkdir(parents=True)
-    root.mkdir(parents=True)
-    (tmp_path / "Lesson Studio" / "web" / ".env.local").write_text("NEXT_PUBLIC_SUPABASE_URL=https://x.supabase.co\nRENDER_TOKEN=tok\nSUPABASE_SERVICE_ROLE_KEY=must-not-be-read-from-here\n")
-    home = tmp_path / "home"
-    (home / ".lesson-studio").mkdir(parents=True)
-    (home / ".lesson-studio" / "worker.env").write_text("SUPABASE_SERVICE_ROLE_KEY=the-secret\n")
-
-    s = load_settings(root, home)
-    assert s["SUPABASE_URL"] == "https://x.supabase.co" and s["RENDER_TOKEN"] == "tok"
-    assert s["SUPABASE_SERVICE_ROLE_KEY"] == "the-secret"  # only the secret file supplies the key
-    monkeypatch.setenv("APP_URL", "http://other")
-    assert load_settings(root, home)["APP_URL"] == "http://other"
-
-
-def test_an_empty_value_in_a_file_does_not_wipe_a_good_one(tmp_path, monkeypatch):
-    for k in ("SUPABASE_URL", "RENDER_TOKEN"):
-        monkeypatch.delenv(k, raising=False)
-    root = tmp_path / "L" / "worker"
-    (tmp_path / "L" / "web").mkdir(parents=True)
-    root.mkdir(parents=True)
-    (tmp_path / "L" / "web" / ".env.local").write_text("RENDER_TOKEN=tok\n")
-    (root / ".env").write_text("RENDER_TOKEN=\n")
-    assert load_settings(root, tmp_path / "nohome")["RENDER_TOKEN"] == "tok"
-
-
 # ---------- friendly errors ----------
 
 @pytest.mark.parametrize("error,expected", [
     (ValueError("Slide 2 has no voiceover."), "Slide 2 has no voiceover."),
     (RuntimeError("The app's slide page answered 404. Is the app running"), "couldn't reach the app"),
-    (RuntimeError("No voice worked for the whole video: x"), "voice service didn't respond"),
+    (worker.NarrationError("Local narration failed: x"), "Local narration failed"),
     (RuntimeError("The slide fonts didn't load (montserrat)."), "fonts didn't load"),
-    (StoreError("Couldn't reach Supabase: x"), "couldn't reach Supabase"),
+    (StoreError("disk full"), "Studio database"),
     (RuntimeError("something odd and technical: /usr/lib/x.so"), "Something went wrong"),
 ])
 def test_friendly_errors_name_the_problem_and_never_leak_technical_detail(error, expected):
@@ -165,13 +121,9 @@ def test_a_successful_job_stores_the_video_before_moving_the_lesson_on_and_ends_
     store = FakeStore(LESSON)
     ok, _ = run(store, tmp=tmp_path)
     assert ok is True
-    names = store.names()
-    assert names.index("upload_video") < names.index("insert_video") < names.index("set_stage")  # stage moves only once the video is safe
-    assert ("set_stage", "review") in store.calls
-    assert ("upload_video", "U1/L1/J1.mp4") in store.calls
-    assert ("insert_video", "U1/L1/J1.mp4", 95.6, "en-US-JennyNeural", True) in store.calls
-    final = [c for c in store.calls if c[0] == "update_job"][-1]
-    assert final[1] == "done" and final[3] == 1 and "95.6 s" in final[2]
+    saved = next(call for call in store.calls if call[0] == "finish_video")
+    assert saved[1:3] == (JOB, 95.6)
+    assert "95.6 s" in saved[3]
     assert [c for c in store.calls if c[0] == "update_event"][-1][1] == "done"
     assert not os.path.exists(tmp_path / "L1" / "lesson.mp4")  # the big file is removed once it is in storage
 
@@ -190,29 +142,23 @@ def test_the_renderer_gets_the_lessons_plan_and_settings_and_a_folder_for_that_l
 
 def test_a_failed_render_marks_the_job_failed_with_a_readable_message_and_does_not_move_the_lesson(tmp_path):
     def broken(*a, **k):
-        raise RuntimeError("No voice worked for the whole video: boom")
+        raise worker.NarrationError("Local narration failed: boom")
 
     store = FakeStore(LESSON)
     ok, logs = run(store, render=broken, tmp=tmp_path)
     assert ok is False
-    assert "set_stage" not in store.names() and "insert_video" not in store.names()
+    assert "finish_video" not in store.names()
     last_job = [c for c in store.calls if c[0] == "update_job"][-1]
-    assert last_job[1] == "error" and "voice service" in last_job[2]
+    assert last_job[1] == "error" and "Local narration" in last_job[2]
     assert [c for c in store.calls if c[0] == "update_event"][-1][1] == "error"
     assert any("boom" in line for line in logs)  # the technical detail goes to the worker window
 
 
-def test_a_failed_upload_leaves_the_lesson_where_it_was(tmp_path):
-    store = FakeStore(LESSON, fail_on={"upload_video"})
+def test_a_failed_save_marks_the_job_as_failed(tmp_path):
+    store = FakeStore(LESSON, fail_on={"finish_video"})
     ok, _ = run(store, tmp=tmp_path)
     assert ok is False
-    assert "insert_video" not in store.names() and "set_stage" not in store.names()
-
-
-def test_a_missing_usage_record_does_not_undo_a_good_video(tmp_path):
-    store = FakeStore(LESSON, fail_on={"insert_usage"})
-    ok, _ = run(store, tmp=tmp_path)
-    assert ok is True and ("set_stage", "review") in store.calls
+    assert ("update_event", "error") in [call[:2] for call in store.calls]
 
 
 def test_a_lesson_that_moved_on_or_vanished_is_not_rendered(tmp_path):
@@ -247,11 +193,11 @@ def test_the_loop_cleans_up_interrupted_jobs_first_then_processes_queued_ones_an
     run_forever(store, app_url="http://app", token="t", work_root=str(tmp_path), poll=3, sleep=sleeps.append, stop=stop, log=logs.append, render=fake_render)
     assert store.names()[0] == "fail_stale_jobs"
     assert any("Marked 2 interrupted" in line for line in logs)
-    assert ("set_stage", "review") in store.calls  # the first round made the video
+    assert "finish_video" in store.names()  # the first round made the video
     assert sleeps == [3]                           # the second round found nothing and waited
 
 
-def test_the_loop_backs_off_when_supabase_is_unreachable_and_recovers(tmp_path):
+def test_the_loop_backs_off_when_sqlite_is_unavailable_and_recovers(tmp_path):
     class Flaky(FakeStore):
         def __init__(self):
             super().__init__()
@@ -271,14 +217,13 @@ def test_the_loop_backs_off_when_supabase_is_unreachable_and_recovers(tmp_path):
 
     run_forever(Flaky(), app_url="a", token="t", work_root=str(tmp_path), poll=3, sleep=sleeps.append, stop=stop, log=logs.append)
     assert sleeps == [6, 12, 3]  # waits longer after each failure, then returns to normal polling
-    assert sum("Can't reach Supabase" in line for line in logs) == 2
+    assert sum("Database unavailable" in line for line in logs) == 2
 
 
-def test_main_refuses_to_start_without_the_secret_key_and_says_where_to_put_it(monkeypatch, capsys, tmp_path):
-    monkeypatch.setattr(worker, "load_settings", lambda *a, **k: {"SUPABASE_URL": "https://x", "RENDER_TOKEN": "t"})
-    assert worker.main() == 2
-    out = capsys.readouterr().out
-    assert "SUPABASE_SERVICE_ROLE_KEY" in out and "worker.env" in out
+def test_main_refuses_to_start_without_a_render_token(monkeypatch, capsys):
+    monkeypatch.delenv("RENDER_TOKEN", raising=False)
+    assert worker.main([]) == 2
+    assert "RENDER_TOKEN" in capsys.readouterr().out
 
 
 def test_the_lessons_template_reaches_the_video_maker(tmp_path):
@@ -290,7 +235,7 @@ def test_the_lessons_template_reaches_the_video_maker(tmp_path):
         return fake_render(plan, out_dir, app_url, token, on_progress=on_progress, **kw)
 
     store = FakeStore(lesson={**LESSON, "settings": {"voice": "v", "templateId": "T1"}})
-    store.template = {"id": "T1", "theme": {"name": "Acme", "colors": {"primary": "#1A73E8"}}}
+    store.template = {"id": "T1", "owner_id": "U1", "theme": {"name": "Acme", "colors": {"primary": "#1A73E8"}}}
     assert process_job(store, JOB, app_url="http://x", token="t", work_root=str(tmp_path), render=spy, log=lambda m: None)
     assert seen["plan"]["theme"]["name"] == "Acme"
     assert "get_template" in store.names()
@@ -330,22 +275,6 @@ def test_the_video_remembers_which_version_of_the_slides_it_came_from(tmp_path):
     assert store.plan_revs == [7]
 
 
-def test_without_the_plan_counter_the_video_is_still_saved(tmp_path):
-    """Before migration 0007 the lesson row has no plan_rev: the video is saved exactly as before."""
-    store = FakeStore(lesson=LESSON)
-    assert process_job(store, JOB, app_url="http://x", token="t", work_root=str(tmp_path), render=fake_render, log=lambda m: None)
-    assert store.plan_revs == [None]
-
-
-def test_making_another_video_from_review_keeps_the_lesson_where_it_is(tmp_path):
-    """A lesson already on Review or Published can make another video; its stage is not pulled back to Review."""
-    for stage in ("review", "published"):
-        store = FakeStore({**LESSON, "stage": stage})
-        ok, _ = run(store, tmp=tmp_path)
-        assert ok is True
-        assert "insert_video" in store.names() and "set_stage" not in store.names()
-
-
 def test_font_names_match_however_the_browser_spells_them():
     from render.shots import _families
 
@@ -356,132 +285,27 @@ def test_font_names_match_however_the_browser_spells_them():
     assert not any("opensans" in n for n in _families(["jakarta", "Inter"]))
 
 
-# ---------- run once (the cloud job): do what is waiting, then stop ----------
-
-JOB2 = {"id": "J2", "lesson_id": "L1", "owner_id": "U1"}
-
-
-def once(store, render=fake_render, tmp=".", sleep=lambda s: None):
-    logs: list[str] = []
-    code = run_once(store, app_url="http://app", token="t", work_root=str(tmp), log=logs.append, render=render, sleep=sleep)
-    return code, logs
+def test_worker_rejects_a_lesson_with_a_different_owner(tmp_path):
+    store = FakeStore({**LESSON, "owner_id": "someone-else"})
+    ok, _ = run(store, tmp=tmp_path)
+    assert not ok
+    assert not any(call[0] == "finish_video" for call in store.calls)
 
 
-def test_run_once_makes_every_waiting_video_then_stops_without_waiting(tmp_path):
-    store = FakeStore(LESSON, jobs=[JOB, JOB2])
-    code, logs = once(store, tmp=tmp_path)
-    assert code == 0
-    assert store.names().count("insert_video") == 2
-    assert store.names()[0] == "fail_stale_jobs"
-    assert any("2 video" in line for line in logs)
-
-
-def test_run_once_with_nothing_waiting_exits_cleanly(tmp_path):
-    store = FakeStore(LESSON)
-    code, logs = once(store, tmp=tmp_path)
-    assert code == 0
-    assert "insert_video" not in store.names()
-    assert any("0 video" in line for line in logs)
-
-
-def test_one_failed_video_does_not_stop_the_next_one(tmp_path):
-    calls = []
-
-    def flaky_render(plan, out_dir, app_url, token, on_progress=None, **kw):
-        calls.append(1)
-        if len(calls) == 1:
-            raise RuntimeError("boom")
-        return fake_render(plan, out_dir, app_url, token, on_progress, **kw)
-
-    store = FakeStore(LESSON, jobs=[JOB, JOB2])
-    code, _ = once(store, render=flaky_render, tmp=tmp_path)
-    assert code == 0 and len(calls) == 2
-    assert store.names().count("insert_video") == 1
-
-
-def test_run_once_recovers_from_a_short_outage(tmp_path):
-    class Flaky(FakeStore):
-        n = 0
-
-        def claim_next_job(self):
-            Flaky.n += 1
-            if Flaky.n <= 2:
-                raise StoreError("offline")
-            return super().claim_next_job()
-
-    sleeps = []
-    code, logs = once(Flaky(LESSON, jobs=[JOB]), tmp=tmp_path, sleep=sleeps.append)
-    assert code == 0 and len(sleeps) == 2
-
-
-def test_run_once_gives_up_with_an_error_code_when_supabase_stays_unreachable(tmp_path):
-    class Down(FakeStore):
-        def claim_next_job(self):
-            raise StoreError("offline")
-
-    sleeps = []
-    code, logs = once(Down(), tmp=tmp_path, sleep=sleeps.append)
-    assert code == 1
-    assert len(sleeps) == 2  # tried three times in all, waiting between
-    assert any("giving up" in line.lower() for line in logs)
-
-
-def test_main_once_runs_the_queue_and_returns_without_looping(monkeypatch, tmp_path):
-    monkeypatch.setattr(worker, "load_settings", lambda *a, **k: {
-        "SUPABASE_URL": "https://x", "SUPABASE_SERVICE_ROLE_KEY": "k", "RENDER_TOKEN": "t", "WORK_DIR": str(tmp_path)})
-    monkeypatch.setattr(worker, "SupabaseStore", lambda *a, **k: FakeStore(LESSON))
-    assert worker.main(["--once"]) == 0
-
-
-def test_main_once_still_refuses_without_the_secret_key(monkeypatch, capsys):
-    monkeypatch.setattr(worker, "load_settings", lambda *a, **k: {"SUPABASE_URL": "https://x", "RENDER_TOKEN": "t"})
-    assert worker.main(["--once"]) == 2
-
-
-# ---------- heartbeat: a long render must not look like a stopped one ----------
-
-def wait_for(condition, seconds=3.0):
-    end = time.time() + seconds
-    while time.time() < end:
-        if condition():
-            return True
-        time.sleep(0.01)
-    return condition()
-
-
-def test_the_heartbeat_touches_the_job_while_running_and_stops_when_told():
-    store = FakeStore()
-    beat = Heartbeat(store, "J1", every=0.01)
-    beat.start()
-    assert wait_for(lambda: store.names().count("update_job") >= 2)
-    beat.stop()
-    seen = len(store.calls)
-    time.sleep(0.08)
-    assert len(store.calls) == seen  # nothing after stop
-
-
-def test_a_failed_heartbeat_never_stops_the_video(tmp_path):
-    store = FakeStore(LESSON, fail_on={"update_job"})
-    beat = Heartbeat(store, "J1", every=0.01)
-    beat.start()
-    assert wait_for(lambda: store.names().count("update_job") >= 2)  # kept trying despite the errors
-    beat.stop()
-    assert not beat.alive()
-
-
-def test_a_slow_render_keeps_the_job_alive_with_plain_touches(tmp_path):
-    def slow_render(plan, out_dir, app_url, token, on_progress=None, **kw):
-        time.sleep(0.2)
-        return fake_render(plan, out_dir, app_url, token, None, **kw)
-
-    store = FakeStore(LESSON)
-    ok = process_job(store, JOB, app_url="a", token="t", work_root=str(tmp_path), render=slow_render, log=lambda m: None, heartbeat_every=0.02)
+def test_missing_activity_log_does_not_undo_a_saved_video(tmp_path):
+    store = FakeStore(LESSON, fail_on={"start_event", "update_event"})
+    ok, _ = run(store, tmp=tmp_path)
     assert ok
-    touches = [c for c in store.calls if c == ("update_job", None, None, None)]
-    assert len(touches) >= 2
 
 
-def test_no_heartbeat_thread_is_left_behind_after_a_job(tmp_path):
-    before = threading.active_count()
-    run(FakeStore(LESSON), tmp=tmp_path)
-    assert threading.active_count() == before
+def test_single_worker_claims_only_the_requested_job_and_exits(monkeypatch, tmp_path):
+    target = "a6346c9e-2ad1-4bd1-9e0c-4248611500ef"
+    monkeypatch.setenv("VIDEO_JOB_ID", target)
+    monkeypatch.setenv("RENDER_TOKEN", "a-shared-test-token")
+    calls = []
+    store = FakeStore()
+    monkeypatch.setattr(worker, "SQLiteStore", lambda *args: store)
+    monkeypatch.setattr(store, "claim_next_job", lambda job_id: calls.append(job_id) or JOB)
+    monkeypatch.setattr(worker, "process_job", lambda db, job, **kwargs: job == JOB)
+    assert worker.main(["--once"]) == 0
+    assert calls == [target]

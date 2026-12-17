@@ -1,21 +1,49 @@
+import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { publicOrigin } from "@/lib/origin";
+import { database } from "@/lib/sqlite/database";
+import { register } from "@/lib/sqlite/auth";
+import { signIn } from "@/lib/sqlite/server";
+import { cleanName } from "@/lib/profile-name";
 
-// Both the confirmation-email link and "Continue with Google" come back here with a one-time code. It is traded for a
-// login, then the person continues to the app. If it doesn't work (the link expired, or Google sign-in was cancelled)
-// they go back to the login page with a short explanation (a code, never text taken from the address).
 export async function GET(request: NextRequest) {
-  const { searchParams } = new URL(request.url);
-  // Not `new URL(request.url).origin`: behind Firebase's proxy that is the container's inside address (0.0.0.0:8080).
-  const origin = publicOrigin(request.headers, request.url);
-  const code = searchParams.get("code");
-  if (code) {
-    const supabase = await createClient();
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) return NextResponse.redirect(`${origin}/`);
-    return NextResponse.redirect(`${origin}/login?error=link`);
+  const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, STUDIO_ORIGIN } = process.env;
+  const fail = () => NextResponse.redirect(new URL("/login?error=oauth", STUDIO_ORIGIN || request.url));
+  const jar = await cookies();
+  const state = jar.get("studio_oauth")?.value;
+  jar.delete("studio_oauth");
+  const params = request.nextUrl.searchParams;
+  const code = params.get("code");
+  if (!STUDIO_ORIGIN || !GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET || !code || !state || state !== params.get("state")) return fail();
+  try {
+    const response = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+      body: new URLSearchParams({
+        code,
+        grant_type: "authorization_code",
+        client_id: GOOGLE_CLIENT_ID,
+        client_secret: GOOGLE_CLIENT_SECRET,
+        redirect_uri: new URL("/auth/callback", STUDIO_ORIGIN).href,
+      }),
+    });
+    if (!response.ok) return fail();
+    const { access_token } = await response.json();
+    if (!access_token) return fail();
+    const info = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+      headers: { Authorization: "Bearer " + access_token },
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!info.ok) return fail();
+    const user = await info.json();
+    if (user.email_verified !== true || !user.email || !user.sub) return fail();
+    const id = register(database(), user.email.toLowerCase(), cleanName(user.name || user.email), { google: user.sub });
+    if (!id) return fail();
+    await signIn(id);
+    return NextResponse.redirect(new URL("/", STUDIO_ORIGIN));
+  } catch {
+    return fail();
   }
-  // No code: the provider reported a problem, for example the person pressed "Cancel" on Google's page.
-  return NextResponse.redirect(`${origin}/login${searchParams.get("error") ? "?error=oauth" : ""}`);
 }

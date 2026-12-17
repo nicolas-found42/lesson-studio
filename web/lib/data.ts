@@ -1,4 +1,4 @@
-// Mock data for the dashboard. Replaced by Supabase queries when the backend is built.
+// Dashboard types and example data.
 
 export type StepKey = "idea" | "outline" | "slides" | "video" | "review" | "published";
 
@@ -39,7 +39,7 @@ export const LESSONS: Lesson[] = [
     audience: "New team leads",
     stage: "slides",
     durationSec: 90,
-    voice: "Jenny",
+    voice: "Heart",
     slides: 6,
     captions: true,
     theme: "blue",

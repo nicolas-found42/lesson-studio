@@ -23,6 +23,7 @@ export default function VideoCardActions({ lessonId, videoId, approved, download
       <div className="flex flex-wrap items-center gap-2">
         {approved ? (
           <form action={clear}>
+            <input type="hidden" name="videoId" value={videoId} />
             <input type="hidden" name="lessonId" value={lessonId} />
             <SubmitButton variant="ghost" pending={clearing} pendingText="Removing…" disabled={busy}>Remove approval</SubmitButton>
           </form>

@@ -9,7 +9,7 @@ echo "== 1/8 Updating the system"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
 apt-get upgrade -y
-apt-get install -y ca-certificates curl gnupg git ufw build-essential python3 python3-venv python3-pip fonts-dejavu-core debian-keyring debian-archive-keyring apt-transport-https unattended-upgrades
+apt-get install -y ca-certificates curl gnupg git ufw build-essential python3 python3-dev python3-venv python3-pip fonts-dejavu-core debian-keyring debian-archive-keyring apt-transport-https unattended-upgrades
 
 echo "== 2/8 Swap file (video work can use a lot of memory for a moment)"
 if [ ! -f /swapfile ]; then
@@ -26,9 +26,9 @@ ufw allow 80/tcp
 ufw allow 443/tcp
 ufw --force enable
 
-echo "== 4/8 Node.js 22"
-if ! command -v node >/dev/null || ! node -v | grep -q '^v22'; then
-  curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+echo "== 4/8 Node.js 24"
+if ! command -v node >/dev/null || ! node -v | grep -q '^v24'; then
+  curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
   apt-get install -y nodejs
 fi
 
@@ -43,6 +43,7 @@ fi
 echo "== 6/8 The 'lesson' user, folders and the video maker's Python environment"
 id lesson >/dev/null 2>&1 || adduser --disabled-password --gecos "" lesson
 mkdir -p /opt/lesson-studio /var/lib/lesson-studio/work /etc/lesson-studio
+chmod 700 /var/lib/lesson-studio
 chown lesson:lesson /opt/lesson-studio /var/lib/lesson-studio /var/lib/lesson-studio/work
 chown root:lesson /etc/lesson-studio && chmod 750 /etc/lesson-studio
 if [ ! -d /opt/venv ]; then python3 -m venv /opt/venv; fi
@@ -73,4 +74,4 @@ echo "Add this key at GitHub: your repository, Settings, Deploy keys, Add deploy
 echo
 cat /home/lesson/.ssh/github_deploy.pub
 echo
-echo "Then follow deploy/README.md from step 4."
+echo "Then follow deploy/README.md from step 2."

@@ -10,14 +10,8 @@ export const isBuilt = (k: StepKey, built: readonly StepKey[] = BUILT_STEPS) => 
 export const ACTIVITY_PAGE_SIZE = 40;
 /** How long a writing request can be silent before the user should check it. */
 export const STALE_AFTER_SEC = 180;
-/** A queued video that nobody has picked up after this long means the video maker probably is not running. */
-export const QUEUE_PATIENCE_SEC = 20;
-/** In the cloud the video maker starts on request, which takes a minute or two, so it gets longer before anyone is worried. */
-export const CLOUD_QUEUE_PATIENCE_SEC = 180;
-/** A video job that has sent no progress for this long has probably stopped. */
-export const JOB_SILENT_SEC = 120;
-/** What to run to start the video maker (shown to the user when it is not running). */
-export const WORKER_COMMAND = "worker\\start-worker.bat";
+export const QUEUE_PATIENCE_SEC = 300;
+export const JOB_SILENT_SEC = 1200;
 
 export type Activity = {
   id: string;
@@ -41,8 +35,8 @@ export type VideoJob = {
 export type StepState = "done" | "now" | "todo" | "soon";
 /** `reachable`: the lesson has got this far, so the step can be opened (and edited) any time. Steps ahead of the lesson are locked. */
 export type StepView = { key: StepKey; label: string; state: StepState; status: string; reachable: boolean };
-export type NowKind = "working" | "waiting" | "your-turn" | "stalled" | "error" | "blocked" | "done";
-export type NowView = { step?: StepKey; kind: NowKind; title: string; detail: string; progress?: number; command?: string };
+export type NowKind = "working" | "your-turn" | "stalled" | "error" | "blocked" | "done";
+export type NowView = { step?: StepKey; kind: NowKind; title: string; detail: string; progress?: number };
 
 /** "12 seconds", "1 minute", "3 minutes". */
 export function fmtAge(sec: number): string {
@@ -72,8 +66,6 @@ type Input = {
   built?: readonly StepKey[];
   /** Whether a video is approved. Undefined = unknown (older database), treated as approved once published. */
   approved?: boolean;
-  /** True when the video maker runs in the cloud and starts on request (changes the waiting wording; see cloud-job.ts). */
-  cloudWorker?: boolean;
 };
 
 function yourTurn(stage: StepKey, hasProposals: boolean, hasPlan: boolean, approved?: boolean): NowView {
@@ -85,46 +77,15 @@ function yourTurn(stage: StepKey, hasProposals: boolean, hasPlan: boolean, appro
 }
 
 /** What the video job says, if it says anything the user needs to know right now. */
-function videoJobNow(job: VideoJob, nowMs: number, cloud = false): NowView | null {
+function videoJobNow(job: VideoJob, nowMs: number): NowView | null {
   if (job.state === "queued") {
     const age = secondsSince(job.created_at, nowMs);
-    if (cloud) {
-      if (age <= CLOUD_QUEUE_PATIENCE_SEC) {
-        return { kind: "working", title: "Starting the video maker…", detail: "The video maker starts in the cloud when a video is requested. This usually takes a minute or two." };
-      }
-      return {
-        kind: "waiting",
-        title: "The video maker is taking longer than usual to start",
-        detail: `The video has been in line for ${fmtAge(age)}. It should still be picked up. If it is still waiting in a few minutes, tell the person who looks after Lesson Studio.`,
-      };
-    }
-    if (age <= QUEUE_PATIENCE_SEC) {
-      return { kind: "working", title: "Video queued…", detail: "Waiting for the video maker to pick it up." };
-    }
-    return {
-      kind: "waiting",
-      title: "Waiting for the video maker to start",
-      detail: `The video has been in line for ${fmtAge(age)}. Check that the video maker is running on your computer. It will pick up this request.`,
-      command: WORKER_COMMAND,
-    };
+    if (age > QUEUE_PATIENCE_SEC) return { kind: "stalled", title: "Video did not start", detail: "Check that the video maker is running, then try again from Video. Your slides are saved." };
+    return { kind: "working", title: "Video queued…", detail: "Waiting for the video maker to pick it up." };
   }
   if (job.state === "working") {
     const silent = secondsSince(job.updated_at ?? job.created_at, nowMs);
-    if (silent > JOB_SILENT_SEC && cloud) {
-      return {
-        kind: "stalled",
-        title: "The video maker stopped reporting",
-        detail: `The last update was ${fmtAge(silent)} ago, so the video probably stopped. Return to the Video step and ask for it again.`,
-      };
-    }
-    if (silent > JOB_SILENT_SEC) {
-      return {
-        kind: "stalled",
-        title: "The video maker stopped reporting",
-        detail: `The last update was ${fmtAge(silent)} ago. Check the video maker on your computer. If it stopped, start it again and return to the Video step to retry.`,
-        command: WORKER_COMMAND,
-      };
-    }
+    if (silent > JOB_SILENT_SEC) return { kind: "stalled", title: "Video interrupted", detail: "Go to Video to try again. Your slides are saved." };
     return { kind: "working", title: "Making the video…", detail: job.message || "Working.", progress: job.progress ?? undefined };
   }
   if (job.state === "error") {
@@ -133,7 +94,7 @@ function videoJobNow(job: VideoJob, nowMs: number, cloud = false): NowView | nul
   return null;
 }
 
-export function describeLesson({ stage, hasProposals, hasPlan, activities, nowMs, job, built = BUILT_STEPS, approved, cloudWorker }: Input): { steps: StepView[]; now: NowView; running: boolean } {
+export function describeLesson({ stage, hasProposals, hasPlan, activities, nowMs, job, built = BUILT_STEPS, approved }: Input): { steps: StepView[]; now: NowView; running: boolean } {
   const recent = [...activities].sort((x, y) => y.created_at.localeCompare(x.created_at) || y.id.localeCompare(x.id));
   const newest = recent[0];
   // A completed retry supersedes an abandoned attempt. Both remain in the step history.
@@ -142,7 +103,7 @@ export function describeLesson({ stage, hasProposals, hasPlan, activities, nowMs
     !(event.step === "video" && job?.state === "done")
   ), nowMs);
   const makingAnotherVideo = (stage === "review" || stage === "published") && (job?.state === "working" || job?.state === "queued" || (job?.state === "error" && newest?.step === "video"));
-  const jobNow = (stage === "video" || makingAnotherVideo) && job ? videoJobNow(job, nowMs, cloudWorker) : null;
+  const jobNow = (stage === "video" || makingAnotherVideo) && job ? videoJobNow(job, nowMs) : null;
 
   let now: NowView;
   if (jobNow) {
@@ -172,13 +133,13 @@ export function describeLesson({ stage, hasProposals, hasPlan, activities, nowMs
     if (!isBuilt(s.key, built)) return { key: s.key, label: s.label, state: i === here ? "now" : "soon", status: i === here ? "Not available yet" : "Not built yet", reachable };
     if (i === here) {
       const status =
-        now.kind === "working" ? "Working…" : now.kind === "waiting" ? "Waiting…" : now.kind === "stalled" ? "Interrupted" : now.kind === "error" ? "Needs a retry" : "Your turn";
+        now.kind === "working" ? "Working…" : now.kind === "stalled" ? "Interrupted" : now.kind === "error" ? "Needs a retry" : "Your turn";
       return { key: s.key, label: s.label, state: "now", status, reachable };
     }
     return { key: s.key, label: s.label, state: "todo", status: "Up next", reachable };
   });
 
-  return { steps, now, running: now.kind === "working" || now.kind === "waiting" };
+  return { steps, now, running: now.kind === "working" };
 }
 
 /** "just now", "12 seconds ago", "3 minutes ago", "2 hours ago", or a date for older entries. */

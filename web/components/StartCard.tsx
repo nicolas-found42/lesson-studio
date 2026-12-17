@@ -12,6 +12,7 @@ import { freeLine, TOPIC_IDEAS } from "@/lib/onboarding";
  */
 export default function StartCard({ videosPerDay }: { videosPerDay: number }) {
   const [state, action, pending] = useActionState<FormState, FormData>(createLesson, null);
+  const [reading, setReading] = useState(false);
   const [prompt, setPrompt] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -27,7 +28,7 @@ export default function StartCard({ videosPerDay }: { videosPerDay: number }) {
           className="min-h-12 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-base outline-none placeholder:text-muted"
         />
         <button
-          type="submit" disabled={pending || !prompt.trim()} aria-label={pending ? "Writing lesson ideas" : "Suggest lesson ideas"}
+          type="submit" disabled={pending || reading || !prompt.trim()} aria-label={pending ? "Writing lesson ideas" : "Suggest lesson ideas"}
           className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-blue text-white transition hover:bg-blue-deep disabled:opacity-50"
         >
           {pending ? <span aria-hidden className="h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent" /> : <ArrowRight size={22} aria-hidden />}
@@ -48,7 +49,7 @@ export default function StartCard({ videosPerDay }: { videosPerDay: number }) {
 
       <details className="text-sm text-white">
         <summary className="w-fit cursor-pointer font-medium underline-offset-2 hover:underline">Add references</summary>
-        <div className="mt-3"><ReferencesField tone="blue" disabled={pending} /></div>
+        <div className="mt-3"><ReferencesField onBusy={setReading} tone="blue" disabled={pending} /></div>
       </details>
 
       {pending && <p role="status" className="text-sm">Coming up with ideas…</p>}

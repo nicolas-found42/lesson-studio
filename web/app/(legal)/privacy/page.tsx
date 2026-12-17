@@ -23,16 +23,16 @@ export default function PrivacyPage() {
       <h2>What we do with it</h2>
       <ul>
         <li>Sign you in and show you your own lessons.</li>
-        <li>Write and illustrate your lessons. The text of your lesson is sent to an AI provider (Anthropic, the maker of Claude) so it can draft the outline, script and slides.</li>
-        <li>Turn the script into a spoken voice-over. The script text is sent to a text-to-speech service to generate the audio.</li>
+        <li>Write and illustrate your lessons. Your topic, references and draft go to the writing provider selected in Profile or the default model (DeepSeek through OpenRouter). The default model also checks lesson claims against your sources. We send screenshots and related notes to the configured image provider (Claude through OpenRouter in the team setup) to suggest descriptions and where to point.</li>
+        <li>Turn the script into a spoken voice-over. Kokoro generates narration on the computer running Lesson Studio. No script is sent to an external speech service.</li>
         <li>Keep the service running and safe.</li>
       </ul>
       <p>We do not sell your data and we do not use it for advertising.</p>
 
       <h2>Where it is kept</h2>
       <p>
-        Account details, lessons and files are stored with Supabase (database, sign-in and file storage). The website runs on Google Cloud
-        (Firebase App Hosting). These providers process data on our behalf. Videos are made on a computer run by the Lesson Studio team and uploaded back to storage.
+        The computer running Lesson Studio stores account details, lessons and screenshots in SQLite.
+        It renders videos locally and saves the videos and narration files in a private directory.
       </p>
 
       <h2>How long we keep it</h2>

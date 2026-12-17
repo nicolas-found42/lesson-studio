@@ -61,7 +61,7 @@ export function clip(text: string, max: number): string {
 /** Turns one file's text into a reference. A SKILL.md (or anything with a name and description in its header) is a skill. */
 export function referenceFromText(fileName: string, rawText: string, folder = ""): Reference | null {
   const { meta, body } = parseFrontMatter(rawText);
-  const text = body.trim();
+  const text = meta.keywords ? `Keywords: ${meta.keywords}\n${body}`.trim() : body.trim();
   if (!text) return null;
   const isSkill = /^skill\.md$/i.test(baseName(fileName)) || (Boolean(meta.name) && Boolean(meta.description));
   const fallback = folder ? baseName(folder) : stripExt(baseName(fileName));
@@ -87,23 +87,44 @@ function firstWords(t: string): string {
   return clean.length > 40 ? `${clean.slice(0, 40).trimEnd()}…` : clean || "Pasted note";
 }
 
-/**
- * Picks the useful files out of a skill or plugin zip. SKILL.md files are the point; when there are none, any
- * Markdown or text files are used instead (a README, a command). Hidden folders and junk are skipped.
- */
+const manifestPath = /(^|\/)\.claude-plugin\/plugin\.json$/i;
+
+export function referencePath(path: string): boolean {
+  const clean = path.replaceAll("\\", "/");
+  const parts = clean.replace(manifestPath, "").split("/");
+  if (parts.some(p => p.startsWith(".") || p === "__MACOSX" || p === "node_modules")) return false;
+  return manifestPath.test(clean) || /\.(md|markdown|txt)$/i.test(clean);
+}
+
+function pluginReference(text: string): Reference | null {
+  try {
+    const manifest = JSON.parse(text);
+    if (typeof manifest?.name !== "string") return null;
+    const keywords = Array.isArray(manifest.keywords) ? manifest.keywords.filter((k: unknown) => typeof k === "string") : [];
+    const description = typeof manifest.description === "string" ? manifest.description : "";
+    const content = [description, keywords.length ? `Keywords: ${keywords.join(", ")}` : ""].filter(Boolean).join("\n");
+    if (!content) return null;
+    return { id: nextId(), kind: "file", name: manifest.name.slice(0, 80), detail: "Plugin", text: content };
+  } catch {
+    return null;
+  }
+}
+
+/** Prefer actual skills to READMEs. Only the public description and keywords from a plugin manifest are relevant. */
 export function referencesFromZipEntries(entries: { path: string; text: string }[]): Reference[] {
-  const usable = entries.filter((e) => {
-    const parts = e.path.split(/[\\/]/);
-    if (parts.some((p) => p.startsWith(".") || p === "__MACOSX" || p === "node_modules")) return false;
-    return /\.(md|markdown|txt)$/i.test(e.path);
-  });
-  const skills = usable.filter((e) => /^skill\.md$/i.test(baseName(e.path)));
-  const chosen = skills.length ? skills : usable.slice(0, MAX_REFERENCES);
+  const usable = entries.filter(e => referencePath(e.path));
+  const skills = usable.filter(e => /^skill\.md$/i.test(baseName(e.path)));
   const refs: Reference[] = [];
-  for (const e of chosen) {
-    const isSkillFile = /^skill\.md$/i.test(baseName(e.path));
-    const folder = isSkillFile && e.path.includes("/") ? e.path.slice(0, e.path.lastIndexOf("/")) : "";
-    const r = referenceFromText(e.path, e.text, folder);
+  for (const entry of usable) {
+    if (manifestPath.test(entry.path)) {
+      const plugin = pluginReference(entry.text);
+      if (plugin) refs.push(plugin);
+    }
+  }
+  for (const {path, text} of skills.length ? skills : usable) {
+    if (manifestPath.test(path)) continue;
+    const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+    const r = referenceFromText(path, text, skills.length ? folder : "");
     if (r) refs.push(r);
   }
   return refs;

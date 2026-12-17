@@ -288,3 +288,11 @@ describe("cropPicture", () => {
     expect(cropPicture(base, "x.i-zzzz", { x: 0, y: 0, w: 0.5, h: 0.5 })).toBe(base);
   });
 });
+
+it("keeps styling cleared after a pending suggestion was created", () => {
+  const old = { ...applyStyle(slide, "heading", { color: "#112233" }), background: "#000000", extras: [newExtra("text", [], () => 0)] };
+  const out = applyRevision(slide, old);
+  expect(out.overrides).toBeUndefined();
+  expect(out.background).toBeUndefined();
+  expect(out.extras).toBeUndefined();
+});

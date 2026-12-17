@@ -1,9 +1,13 @@
 import pytest
 
-from render.images import ImageError, inline_images
+from functools import partial
+
+from render.images import ImageError, inline_images as inline
 
 U = "3f2b6c1e-0a4d-4b8e-9c5a-1d2e3f4a5b6c"
 L = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+
+inline_images = partial(inline, folder=f"{U}/{L}/")
 
 
 def plan_with(src):
@@ -39,3 +43,8 @@ def test_a_picture_that_cannot_be_loaded_stops_the_video_and_names_the_slide():
 def test_an_odd_address_is_refused():
     with pytest.raises(ImageError, match="isn't valid"):
         inline_images(plan_with("/api/slide-image/../../etc/passwd"), lambda p: b"x")
+
+
+def test_private_images_must_belong_to_this_owner_and_lesson():
+    with pytest.raises(ImageError, match="isn't valid"):
+        inline_images(plan_with(f"/api/slide-image/{L}/{U}/abcd1234.webp"), lambda p: pytest.fail("should not fetch"))

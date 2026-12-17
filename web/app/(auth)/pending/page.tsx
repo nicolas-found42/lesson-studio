@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { requireApproval } from "@/lib/config";
-import { getSession } from "@/lib/supabase/server";
+import { getSession } from "@/lib/sqlite/server";
 import { signOut } from "@/app/(auth)/actions";
 
 export const metadata = { title: "Waiting for approval · Lesson Studio" };

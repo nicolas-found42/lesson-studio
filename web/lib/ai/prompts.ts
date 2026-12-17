@@ -99,7 +99,7 @@ Audience: ${p.audience ?? ""}
 Opening hook: ${p.hook ?? ""}
 Original idea: ${idea}
 ${CLAUDE_KNOWLEDGE}
-${referencesBlock(sources)}${teachingArc(!!sources?.trim(), screens?.length ?? 0)}${screens?.length ? screensRules(screens, !!keepOrder) : ""}${sources ? `\nBase the lesson on the references. List anything you had to assume in "assumptions".\n` : ""}${note ? `\nChanges the user asked for:\n${note}\n` : ""}${currentPlan && note ? `\nCurrent draft to revise:\n${JSON.stringify({ title: currentPlan.title, sections: currentPlan.sections }).slice(0, 12000)}\n` : ""}
+${referencesBlock(sources)}${teachingArc(!!sources?.trim(), screens?.length ?? 0)}${screens?.length ? screensRules(screens, !!keepOrder) : ""}${sources ? `\nBase the lesson on the references. List anything you had to assume in "assumptions".\n` : ""}${note ? `\nChanges the user asked for:\n${note}\n` : ""}${currentPlan && note ? `\nCurrent draft to revise:\n${JSON.stringify({ title: currentPlan.title, sections: currentPlan.sections.map(forAi) }).slice(0, 12000)}\n` : ""}
 Rules:
 - Exactly ${n} sections. Each section becomes one slide.
 - Each narration is ${budget - 5} to ${budget} words, so the total is about ${total} words (${fmt(st.durationSec)} of speech). Count the words: going over makes the video too long.
@@ -140,13 +140,14 @@ export function normalizeSection(s: Record<string, unknown>): Section {
 
 export function normalizePlan(raw: unknown, fallbackTitle: string): Plan | null {
   const r = raw as { title?: unknown; objective?: unknown; sections?: unknown; assumptions?: unknown; order_why?: unknown } | null;
-  if (!r || !Array.isArray(r.sections)) return null;
+  if (!r || !Array.isArray(r.sections) || !r.sections.length || r.sections.length > MAX_SLIDES ||
+      r.sections.some(s => !s || typeof s !== "object" || Array.isArray(s))) return null;
   return {
     title: String(r.title || fallbackTitle),
     objective: String(r.objective || ""),
     assumptions: (Array.isArray(r.assumptions) ? r.assumptions : []).map(String).filter(Boolean).slice(0, 10),
     ...(typeof r.order_why === "string" && r.order_why.trim() ? { orderWhy: r.order_why.trim().slice(0, 240) } : {}),
-    sections: (r.sections as Record<string, unknown>[]).slice(0, MAX_SLIDES).map(normalizeSection),
+    sections: r.sections.map(normalizeSection),
   };
 }
 
@@ -184,6 +185,7 @@ export type RevisePromptInput = {
   selectedText?: string;
   narrationWords: number; // about how many words one slide's voiceover should have
   lessonTitle?: string;
+  sources?: string;
 };
 
 /** The slide as the AI sees it: its words and layout only, never the user's styling, added elements or colours (the AI would mangle them). */
@@ -193,9 +195,10 @@ export function forAi(section: Section): Omit<Section, "overrides" | "extras" | 
   return plain;
 }
 
-export function revisePrompt({ section, instruction, selectedText, narrationWords, lessonTitle }: RevisePromptInput): string {
+export function revisePrompt({ section, instruction, selectedText, narrationWords, lessonTitle, sources }: RevisePromptInput): string {
   return `You are editing ONE slide of a micro-lesson video${lessonTitle ? ` called "${lessonTitle}"` : ""}.
 
+${referencesBlock(sources)}
 The user's request:
 ${instruction}
 ${selectedText ? `\nThey had selected this text on the slide:\n"${selectedText}"\nFocus the change there, and leave the rest alone unless the request needs it.\n` : ""}

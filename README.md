@@ -1,69 +1,53 @@
 # Lesson Studio
 
-Lesson Studio turns a teaching idea into an editable script, a slide deck, and a narrated MP4. Use it to make a short lesson from a prompt, your own notes, or a training document. The browser app handles authoring and review. A separate Python worker makes the video.
+Turn a skill, plugin or brief into an editable lesson, then make a narrated MP4. The Next.js app and Python renderer run on the same computer. Both use SQLite directly.
 
-**Quick starts** · [Draft a lesson in the browser](#draft-a-lesson-in-the-browser) · [Render a lesson from JSON](#render-a-lesson-from-json)
+## Quick start
 
-[Learn](#learn) · [Guides](#guides) · [Reference](#reference)
+Use Node 24, Python 3.11–3.13 with SQLite 3.38+ and Chrome. From the repository root on macOS or Linux run the following.
 
-## Quick starts
+```sh
+python3 -m venv "$HOME/.lesson-studio/venv"
+"$HOME/.lesson-studio/venv/bin/python" -m pip install -r worker/requirements.txt ./worker/fastframes
+(cd worker && "$HOME/.lesson-studio/venv/bin/python" -m render.model)
+cd web
+npm ci
+npm run build
+npm run studio
+```
 
-### Draft a lesson in the browser
+The optional [frame accelerator](worker/README.md#frame-rendering) builds with a C compiler. Without it, the renderer uses Pillow.
 
-You'll create an account and reach the Slides step with an editable draft. You'll need Node.js 24 with npm and a Supabase project with Auth and Storage available. The [mock writing provider](#writing-models) lets you try the flow without a model API key.
+On Windows, create the virtual environment under %USERPROFILE%\.lesson-studio\venv and use Scripts\python.exe. If Chrome is unavailable, run the environment's Python with `-m playwright install chromium`. Set STUDIO_PYTHON to select another virtual environment.
 
-1. Apply the [SQL migrations](web/supabase/migrations) to the Supabase project. On a fresh project, run each file once in filename order in the Supabase SQL Editor. On an existing project, apply the missing migrations in order.
-2. Add the app's [Supabase URL](#next_public_supabase_url) and [publishable key](#next_public_supabase_publishable_key) to `web/.env.local`. Replace the example values and use [mock writing](#ai_provider) for the first run.
+Open [Lesson Studio](http://127.0.0.1:3100/signup) and create an account. The launcher starts both processes on the same machine and creates a fresh shared render token on each launch. Stop both with Ctrl+C. Use `npm run dev:local` for live editing. PORT changes the loopback port.
 
-   ```dotenv
-   NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
-   AI_PROVIDER=mock
-   ```
+### Local voices
 
-3. From the repository root, install the locked dependencies and start the app.
+[Kokoro](docs/research/keyless-narration.md) runs on the CPU. Setup downloads and verifies about 142 MB of model files once. Speech then works offline without a key or per-minute charge. Preview any of the eight voices on the Video step without spending a render request. Earlier videos keep their recorded voices. Older drafts default to Heart on the next render.
 
-   ```sh
-   cd web
-   npm ci
-   npm run dev -- --port 3100
-   ```
+### Live providers
 
-4. Open [Lesson Studio](http://localhost:3100) and create an account with your email and password. If Supabase requires email confirmation, allow `http://localhost:3100/auth/callback` as a redirect URL in the project's Auth settings and follow the confirmation link. See [Accounts and storage](#accounts-and-storage) for sign-in and approval options.
-5. Open **New** and enter a topic, such as “How new team leads can give feedback that actually lands.” Select **Suggest ideas**, choose one, and select **Approve this idea**.
-6. Set the length and speaking pace. Select **Write outline and script**, review the draft, then select **Approve and build slides**. The visual editor opens with the draft slides.
+Set the following in web/.env.local and supply OPENROUTER_API_KEY in the environment. Restart after changes. With no writing provider selected, sample text is used.
 
-To inspect the first-visit screen before configuring a database, start the same development server and open the [first-visit preview](http://localhost:3100/dev-preview/first-visit). To render the draft from the browser, [start the video worker](#make-a-video-from-the-web-app).
+```dotenv
+AI_PROVIDER=openrouter
+AI_MODEL=deepseek/deepseek-v4.1-flash
+IMAGE_PROVIDER=openrouter
+IMAGE_MODEL=anthropic/claude-haiku-5.5
+```
 
-### Render a lesson from JSON
+This setup sends text and references to DeepSeek and screenshots to Claude. OpenRouter routes the writing and image requests. See [model selection](web/README.md#writing-model-selection) for per-author overrides.
 
-Use the [sample lesson plan](worker/samples/sample-lesson.json) to exercise the [renderer](#video-jobs-and-rendering) directly. You'll need the web app, Python 3.12, Chrome or Playwright Chromium, and internet access for narration. The input comes from the sample file and the output stays on disk, so you can run this mode without Supabase credentials.
+## Storage and hosting
 
-You can open the [pre-rendered sample](web/public/samples/sample-lesson.mp4) for a preview.
+STUDIO_DATA_DIR defaults to ~/.lesson-studio/data. The studio.sqlite database holds accounts, hashed passwords, session digests, lessons, history, images, templates and the render queue. MP4s live in videos/ and cached speech in work/. Keep the whole directory private and outside the checkout. New accounts have three video requests per UTC day. Failed attempts do not count.
 
-1. Set a [render token](#render_token) in `web/.env.local`. Generate one with `openssl rand -hex 32` and save it as `RENDER_TOKEN`. From `web/`, run `npm ci` and `npm run dev -- --port 3100`.
-2. From the repository root, set up the worker on macOS or Linux. On Windows, use the [worker's PowerShell setup](worker/README.md#set-up-once).
+For a team, use a [persistent host](deploy/README.md), HTTPS and REQUIRE_APPROVAL=true. Existing accounts and lessons from an earlier backend are not transferred automatically.
 
-   ```sh
-   cd worker
-   python3.12 -m venv "$HOME/.lesson-studio/venv"
-   source "$HOME/.lesson-studio/venv/bin/activate"
-   python -m pip install -r requirements.txt
-   ```
+## Video jobs and rendering
 
-   If Chrome is unavailable, install the bundled browser with `python -m playwright install chromium`. On macOS, point [CAPTION_FONT](#caption_font) to a local font before rendering.
-
-   ```sh
-   export CAPTION_FONT='/System/Library/Fonts/Supplemental/Arial Bold.ttf'
-   ```
-
-3. From `worker/`, run the [renderer command](#render-command) and open `out/sample/lesson.mp4` when it finishes. The output directory also contains the caption file and timing data.
-
-   ```sh
-   python -m render samples/sample-lesson.json --out out/sample --app-url http://localhost:3100
-   ```
-
-## Learn
+The [Python worker](worker/README.md) captures slides in Chrome, animates them with Pillow and adds word-timed narration and generated music. FFmpeg produces a 1920×1080 H.264/AAC file at 30 fps. Video approval is private to your account.
 
 ### The lesson workflow
 
@@ -74,7 +58,7 @@ A good lesson depends on decisions about what to teach, what to show, and what t
 | **Idea** | Describe the topic and choose a direction. You can add pasted source material, Markdown or text files, and supported skill or plugin ZIPs as references. |
 | **Outline & script** | Set the target length and speaking pace. You can add screenshots before writing the outline and confirm any descriptions the app suggests. Review the script and its source-check notes before building slides. |
 | **Slides** | Edit the text, layout, and voiceover. Add pictures or capture a shared tab in a supported browser. Use a [template](#slide-templates) for the visual style, or open **Export** to save a PDF. |
-| **Video** | Choose a voice and whether captions appear on screen. Request a render once the slides are approved. |
+| **Video** | Preview and choose a voice and decide whether captions appear on screen. Request a render once the slides are approved. |
 | **Review** | Watch and compare the renders for this lesson. Videos stay in the library until you delete them. Choose one to approve. |
 | **Published** | Open or download the approved video. Published is the lesson's approval state. The video stays private in the account until you share the downloaded file. |
 
@@ -90,93 +74,6 @@ You can try the authoring flow with the built-in mock provider, which produces s
 
 The server default provider handles the separate check against lesson sources. The [video worker](#video-jobs-and-rendering) generates narration audio when it renders.
 
-### Accounts and storage
-
-Supabase Auth handles email and password sign-in. **Continue with Google** uses the Google provider configured in Supabase. Both the Google flow and the email confirmation flow use the app's `/auth/callback` route. Allow that route for every app origin you use.
-
-The [schema migrations](web/supabase/migrations) add the profile signup trigger, lesson data, templates, activity and jobs, and private storage for videos and slide images. Row-level security scopes access by account. In an [approval-gated setup](#require_approval), the owner sets the user's `approved` field in `public.profiles` after sign-up.
-
-### Video jobs and rendering
-
-Rendering can take several minutes, so the app sends requests to the Supabase job queue. The worker claims a job and uses Playwright to capture slide states from the app's token-protected `/render/slide` page. It uses `edge-tts` for narration and word timings. Those timings drive slide reveals and captions. FFmpeg encodes the 1080p MP4. The worker uploads the file to private storage and updates the job so the video appears in **Review**.
-
-The [worker notes](worker/README.md) cover the render stages, timing tests, and the limitations of the current speech service.
-
-## Guides
-
-### Make a video from the web app
-
-Start the [web app](#draft-a-lesson-in-the-browser), configure the [shared token](#render_token), and install the [worker dependencies](#render-a-lesson-from-json). You'll run the queue worker in a second terminal and download a video from **Published**.
-
-1. In the worker user's home directory, create `~/.lesson-studio/worker.env` and set [SUPABASE_SERVICE_ROLE_KEY](#supabase_service_role_key) to the server secret for the same Supabase project as the web app. Keep this file outside the checkout. The worker reads the URL and token from `web/.env.local` by default.
-2. Set [APP_URL](#app_url) to the address the worker can use to reach the web app. Use `APP_URL=http://localhost:3100` in the worker configuration if you used the browser quick start. Set [CAPTION_FONT](#caption_font) in the worker shell if needed.
-3. From `worker/` with the virtual environment active, start the process and leave it running. Windows users can use [start-worker.bat](worker/start-worker.bat) with the virtual environment installed in the documented location.
-
-   ```sh
-   python -m render.worker
-   ```
-
-4. In a lesson with approved slides, open **Video**, set the voice and captions, and choose **Make the video**.
-5. In **Review**, play the finished video and choose **Approve this one**. Open **Published** and select **Download**.
-
-### Choose a writing model
-
-Open **Profile → Writing model**, select a provider and model, and choose **Use selected model**. Use **Use server default** to clear your saved choice. See the [writing model setup](web/README.md#writing-model-selection) for catalog credentials and the [server default settings](#server-default-writing-provider) for deployment configuration.
-
-### Run the project checks
-
-From `web/`, with the dependencies installed:
-
-```sh
-npm test
-npm run lint
-npm run build
-```
-
-From `worker/`, with its virtual environment active:
-
-```sh
-python -m pytest
-```
-
-The web suite checks writing, lesson state, and editor behavior. The worker suite covers the queue, rendering logic, and [timing parity](worker/tests/test_parity.py) with the web app. For a check that exercises Chrome, speech synthesis, and the encoder together, use the [sample render](#render-a-lesson-from-json).
-
-### Troubleshoot video rendering
-
-| Symptom | What to check |
-| --- | --- |
-| The lesson stays queued | Confirm [the queue worker is running](#make-a-video-from-the-web-app) and is connected to the same Supabase project as the web app. |
-| The slide renderer returns 404 | Check the worker's [APP_URL](#app_url) and compare the [RENDER_TOKEN](#render_token) used by the app and worker. Restart the app after changing its environment. |
-| **The slide fonts didn't load** | Check that the worker can download the bundled slide fonts from the same web app. Use a current worker that recognizes Chrome's `openSans` family name. [See the font check.](worker/render/shots.py) |
-| The caption font is missing | Set [CAPTION_FONT](#caption_font) to an existing TrueType font on the worker machine. |
-| The voice service didn't respond | Check the worker's network connection and try again. The worker log shows the speech error. |
-
-## Reference
-
-### Web environment
-
-Set these values in `web/.env.local` for development or in the web server's environment when deploying.
-
-#### `NEXT_PUBLIC_SUPABASE_URL`
-
-The Supabase project's HTTP(S) API URL. Required to connect [Auth and Storage](#accounts-and-storage).
-
-#### `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
-
-The project's publishable key, used by the web app for [user sessions and storage](#accounts-and-storage). Use the project's matching API URL.
-
-#### `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-
-The legacy project's anon key. The web app reads it as a fallback when the [publishable key](#next_public_supabase_publishable_key) is unset. See [Accounts and storage](#accounts-and-storage).
-
-#### `REQUIRE_APPROVAL`
-
-Set to `true` to require [account approval](#accounts-and-storage) before a signed-in user can enter the app. Defaults to off.
-
-#### `RENDER_TOKEN`
-
-The shared secret for [slide rendering](#video-jobs-and-rendering). The web app requires at least 16 characters. Generate a random, URL-safe value and give the worker the same value. The rendering route returns 404 when the token is absent or invalid.
-
 ### Server default writing provider
 
 These are server-side settings for [writing models](#writing-models). See the [writing model setup](web/README.md#writing-model-selection) for credentials read by the per-user catalog.
@@ -189,6 +86,8 @@ Selects the default writer. Accepts `mock`, `anthropic`, `groq`, `gemini`, `open
 | --- | --- |
 | `AI_MODEL` | Model ID for the OpenAI-compatible defaults. Groq defaults to `openai/gpt-oss-120b`. Set a model ID for the other compatible defaults. |
 | `AI_BASE_URL` | OpenAI-compatible API base URL. Preset providers supply one. Set it for `openai-compatible`. |
+| `OPENROUTER_API_KEY` | Used by the OpenRouter catalog and its default endpoint. The example uses `deepseek/deepseek-v4.1-flash`. |
+| `IMAGE_PROVIDER` | Set to `openrouter` with IMAGE_MODEL or `anthropic` for separate screenshot analysis. Otherwise uses the default provider. |
 | `AI_API_KEY` | Server default API key for an OpenAI-compatible provider. Optional for local Ollama. |
 | `ANTHROPIC_API_KEY` | Server credential required by the Anthropic adapter. |
 | `ANTHROPIC_BASE_URL` | Optional base URL override for the Anthropic SDK. Omit it to use the SDK default. |
@@ -197,54 +96,6 @@ Selects the default writer. Accepts `mock`, `anthropic`, `groq`, `gemini`, `open
 
 The defaults live in the [provider selector](web/lib/ai/provider.ts) and [Anthropic adapter](web/lib/ai/anthropic.ts).
 
-### Worker environment
+## Checks
 
-The [queue worker](#video-jobs-and-rendering) loads shared values from `web/.env.local`, then optional overrides from [worker/.env](worker/.env.example). Values in the home-directory `~/.lesson-studio/worker.env` take precedence over those files. The process environment takes precedence for the queue worker's supported settings.
-
-#### `APP_URL`
-
-Base URL the worker uses to reach the [slide renderer](#video-jobs-and-rendering). Both the queue worker and the [one-off renderer](#render-command) default to `http://localhost:3000`. The one-off renderer also accepts an explicit URL.
-
-#### `SUPABASE_SERVICE_ROLE_KEY`
-
-Required by the [queue worker](#video-jobs-and-rendering). Accepts a Supabase server secret key or legacy `service_role` key. Set it in the worker's home-directory configuration or private process environment.
-
-#### `CAPTION_FONT`
-
-Path to a TrueType font in the worker's process environment. The [renderer](#video-jobs-and-rendering) checks standard Windows fonts and the usual Linux DejaVu Sans Bold path when this is unset.
-
-| Setting | Accepted value and default |
-| --- | --- |
-| `SUPABASE_URL` | API URL for the [job queue and video storage](#video-jobs-and-rendering). Falls back to the app's [Supabase URL](#next_public_supabase_url). |
-| `WORK_DIR` | Directory where the queue worker stores [rendering](#video-jobs-and-rendering) working files. Defaults to `~/.lesson-studio/work`. |
-| `KEEP_WORK` | Set to `1` in the rendering process environment to keep intermediate [render files](#video-jobs-and-rendering) for debugging. By default, the worker removes the bulky intermediates after success. |
-
-### Render command
-
-Run `python -m render` from `worker/` to [render a local lesson file](#render-a-lesson-from-json). The source and complete argument list are in the [CLI entry point](worker/render/__main__.py).
-
-| Argument | Meaning |
-| --- | --- |
-| `plan` | Required path to a JSON lesson plan. Use the [sample plan](worker/samples/sample-lesson.json) for the shape. The renderer requires at least two sections with narration. |
-| `--out` | Required output directory for the MP4 and render files. |
-| `--app-url` | Overrides [APP_URL](#app_url). |
-| `--token` | Overrides [RENDER_TOKEN](#render_token). Set the token in the environment or `web/.env.local` for routine use. |
-| `--voice` | Overrides the plan's narration voice, for example `en-US-JennyNeural`. |
-| `--speed` | Overrides speaking pace with `slower`, `normal`, or `faster`. |
-| `--no-captions` | Turns off on-screen captions for the render. |
-| `-h`, `--help` | Prints the usage and exits. |
-
-The renderer reads [APP_URL](#app_url) and [RENDER_TOKEN](#render_token) from explicit flags first, then from the process environment, then from `web/.env.local`.
-
-### Repository map
-
-| Path | What lives there |
-| --- | --- |
-| [web/app](web/app) | Next.js routes, server actions, the lesson editor pages, and the token-protected slide renderer. |
-| [web/components](web/components) | Authoring UI, slide editor, and shared slide drawing components. |
-| [web/lib](web/lib) | Writing providers, lesson and video state, timing, templates, and Supabase clients. |
-| [web/supabase/migrations](web/supabase/migrations) | The database schema, access rules, job queue, and storage policies. |
-| [web/package.json](web/package.json) | Web development, build, lint, test, and writing evaluation commands. |
-| [worker/render](worker/render) | Python queue worker, command-line renderer, and media pipeline. |
-| [worker/tests](worker/tests) | Worker, rendering, and cross-language timing tests. |
-| [deploy](deploy) | Ubuntu and Firebase App Hosting configuration and setup notes. |
+Run `npm run lint`, `npx next typegen`, `npx tsc --noEmit`, `npm test` and `npm run build` in web/. Run `python -m pytest -q` in worker/ using its virtual environment.

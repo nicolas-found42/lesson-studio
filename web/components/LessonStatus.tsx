@@ -19,7 +19,7 @@ type Props = LessonStatusView & {
 };
 
 const stateText: Record<NowKind, string> = {
-  working: "In progress", waiting: "Waiting", stalled: "Check progress",
+  working: "In progress", stalled: "Check progress",
   error: "Needs attention", blocked: "Unavailable", "your-turn": "Your turn", done: "Complete",
 };
 
@@ -73,7 +73,7 @@ export default function LessonStatus({ steps, now: saved, activities, logAvailab
   const base = lessonId ? `/lessons/${lessonId}` : null;
   const workLink = (key: StepKey) => key === (viewing ?? position) ? "#lesson-work"
     : key === position ? base + "#lesson-work" : `${base}?step=${key}#lesson-work`;
-  const busy = now.kind === "working" || now.kind === "waiting";
+  const busy = now.kind === "working";
   const problem = now.kind === "stalled" || now.kind === "error";
   const hasOlder = (moreActivity || earlier.length > 0) && !endReached;
 
@@ -152,7 +152,6 @@ export default function LessonStatus({ steps, now: saved, activities, logAvailab
           <progress aria-label="Video progress" max={100} value={Math.round(100 * now.progress)} className="h-2 w-full accent-blue"/>
           <span className="text-xs font-bold tabular-nums">{Math.round(100 * now.progress)}%</span>
         </div>}
-        {now.command && <p className="mt-1 text-sm">On your Mac, open <strong>Start Lesson Studio.command</strong>. On Windows, run <code className="[overflow-wrap:anywhere]">{now.command}</code>.</p>}
         {viewing && <p className="mt-2 text-sm">You are viewing <strong>{steps.find(s => s.key === viewing)?.label}</strong>. Your lesson is at <strong>{title}</strong>.</p>}
       </div>
       {base && !busy && now.kind !== "blocked" && <Link href={workLink(actionStep)} className="progress-go">

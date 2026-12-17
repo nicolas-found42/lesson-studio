@@ -1,6 +1,5 @@
 import { isDirectZaiEndpoint, zaiPlanNotice } from "./zai-plan";
-// One door for all AI calls. AI_PROVIDER=mock (default) returns canned answers, so the whole app works with no keys.
-// AI_PROVIDER=anthropic is connected in phase 2, once an API key exists.
+import { completeScreenPlan, screenProblems } from "./screen-plan";
 import { anthropicProvider } from "@/lib/ai/anthropic";
 import { AIUserError } from "@/lib/ai/errors";
 import { openAICompatibleProvider } from "@/lib/ai/openai-compatible";
@@ -9,7 +8,7 @@ import type { DesignKind } from "@/lib/designs";
 import { parseTarget, type Box } from "@/lib/placement";
 import { parseClaims, verifyPrompt, type Claim, type VerifyInput } from "@/lib/ai/verify";
 import { parseScreenReading, type Screen } from "@/lib/screens";
-import { slideCount, targetWords, words, type LessonSettings } from "@/lib/timing";
+import { MAX_SLIDES, slideCount, targetWords, words, type LessonSettings } from "@/lib/timing";
 import {
   applyFit, describePrompt, fitPrompt, ideasPrompt, locatePrompt, normalizePlan, normalizeProposals, normalizeRevision, planPrompt, revisePrompt, scriptFits,
   type Plan, type PlanPromptInput, type Proposal, type RevisePromptInput, type Section,
@@ -19,7 +18,7 @@ const MOCK_ROTATION: DesignKind[] = ["cards", "steps", "columns"];
 
 export type AIRequest =
   | { kind: "ideas"; prompt: string; idea: string }
-  | { kind: "plan"; prompt: string; title: string; settings: Pick<LessonSettings, "durationSec" | "speed"> }
+  | { kind: "plan"; prompt: string; screens?: Screen[]; title: string; settings: Pick<LessonSettings, "durationSec" | "speed"> }
   | { kind: "fit"; prompt: string; sections: Section[] }
   | { kind: "revise"; prompt: string; section: Section; instruction: string; selectedText?: string }
   | { kind: "locate"; prompt: string; image: AIImage }
@@ -76,6 +75,8 @@ export const mockProvider: AIProvider = {
         const narration = filler(perSlide, req.title);
         if (i === 0) return { design: "cover", heading: req.title, points: ["A short lesson you can use today."], subtitle: "A short lesson you can use today.", narration };
         if (i === n - 1) return { design: "bullets", heading: "Recap", points: ["Start small", "Be specific", "Try it this week"], narration };
+        const screen = req.screens?.[i - 1];
+        if (screen) return { design: "bullets", screen: i, heading: screen.shows || "Step", caption: screen.note || screen.click, points: [], narration };
         const design = MOCK_ROTATION[(i - 1) % MOCK_ROTATION.length];
         const unit = design === "cards" ? 3 : design === "steps" ? 4 : 2;
         return {
@@ -106,10 +107,20 @@ const PRESETS: Record<string, { label: string; baseUrl: string; model?: string; 
   "openai-compatible": { label: "This AI service", baseUrl: "" },
 };
 
-export function getProvider(): AIProvider {
+export function imageProvider(): AIProvider {
+  if (process.env.IMAGE_PROVIDER === "openrouter") {
+    const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+    if (!apiKey) throw new AIUserError("The screenshot model needs an OpenRouter key.");
+    return openAICompatibleProvider({name:"openrouter",baseUrl:PRESETS.openrouter.baseUrl!,apiKey,
+      model:process.env.IMAGE_MODEL?.trim() || "anthropic/claude-haiku-5.5"});
+  }
+  return getProvider(process.env.IMAGE_PROVIDER);
+}
+
+export function getProvider(provider?: string): AIProvider {
   // Pasted settings often carry a stray space or newline; every value is trimmed before it is used.
   const env = (name: string) => process.env[name]?.trim() ?? "";
-  const which = env("AI_PROVIDER") || "mock";
+  const which = provider || env("AI_PROVIDER") || "mock";
   if (which === "zai") throw new AIUserError(zaiPlanNotice);
   if (which === "mock") return mockProvider;
   if (which === "anthropic") {
@@ -122,7 +133,7 @@ export function getProvider(): AIProvider {
   if (!preset) throw new AIUserError(`AI_PROVIDER=${which} isn't a known setting. Use mock, anthropic, groq, gemini, openrouter, ollama or openai-compatible.`);
   const baseUrl = env("AI_BASE_URL") || preset.baseUrl;
   const model = env("AI_MODEL") || preset.model;
-  const apiKey = env("AI_API_KEY") || undefined;
+  const apiKey = (which === "openrouter" && baseUrl === preset.baseUrl && env("OPENROUTER_API_KEY")) || env("AI_API_KEY") || undefined;
   if (!baseUrl) throw new AIUserError("Set AI_BASE_URL in web/.env.local, for example https://api.groq.com/openai/v1.");
   if (!model) throw new AIUserError(`Set AI_MODEL in web/.env.local. ${preset.label} needs a model name.`);
   if (!apiKey && !preset.keyOptional) throw new AIUserError("The AI key isn't set up yet. Add AI_API_KEY to web/.env.local and restart the app.");
@@ -162,18 +173,26 @@ export async function proposeIdeas(ai: AIProvider, idea: string, previous: Propo
 export async function writePlan(ai: AIProvider, input: PlanPromptInput, trace?: Trace): Promise<Plan | null> {
   const title = input.proposal.title ?? "Untitled lesson";
   const prompt = planPrompt(input);
-  const ask = (p: string) => { if (trace) trace.calls++; return ai.json({ kind: "plan", title, settings: input.settings, prompt: p }); };
+  const ask = (p: string) => { if (trace) trace.calls++; return ai.json({ kind: "plan", title, screens: input.screens, settings: input.settings, prompt: p }); };
 
   const raw = await ask(prompt);
   let plan = normalizePlan(raw, title);
-  const problems = plan ? planProblems(plan, input.settings) : ["Your answer was not the lesson JSON in the expected shape."];
+  const screens = input.screens ?? [];
+  const checkScreens = (candidate: Plan) => screenProblems(candidate.sections, screens.length, input.keepOrder);
+  const score = (candidate: Plan) => planScore(candidate, input.settings) + checkScreens(candidate).length * MAX_SLIDES;
+  const problems = plan ? [...checkScreens(plan), ...planProblems(plan, input.settings)] : ["Your answer was not the lesson JSON in the expected shape."];
   if (trace) trace.firstProblems = problems;
   if (problems.length) {
     if (trace) trace.repaired = true;
     const fixed = normalizePlan(await ask(repairPrompt(prompt, raw, problems)), title);
-    if (fixed && (!plan || planScore(fixed, input.settings) < planScore(plan, input.settings))) plan = fixed; // only if it really is better
+    if (fixed && (!plan || score(fixed) < score(plan))) plan = fixed; // only if it really is better
   }
-  if (!plan) return null;
+  if (!plan || plan.sections.length < 2) return null;
+  if (checkScreens(plan).length) {
+    const sections = completeScreenPlan(plan.sections, screens, input.keepOrder);
+    if (sections.length > MAX_SLIDES) throw new AIUserError("The outline left no room for all your screenshots. Try writing it again.");
+    plan = { ...plan, sections, assumptions: ["The writer missed a screen or its order. Check the screenshot steps and timing.", ...(plan.assumptions ?? [])] };
+  }
 
   if (!scriptFits(plan.sections, input.settings)) {
     if (trace) { trace.fitted = true; trace.calls++; }
@@ -209,7 +228,6 @@ export async function checkClaims(ai: AIProvider, input: VerifyInput): Promise<C
 export async function readScreen(ai: AIProvider, image: AIImage, note?: string): Promise<Pick<Screen, "shows" | "click" | "box">> {
   const raw = await ai.json({ kind: "describe", prompt: describePrompt({ note }), image });
   const reading = parseScreenReading(raw);
-  // Server log only: when the AI answers but nothing in the answer is usable, the shape it used is the clue.
-  if (!reading.shows && !reading.click) console.warn(`[describe] nothing usable in the answer: ${JSON.stringify(raw).slice(0, 300)}`);
+  if (!reading.shows && !reading.click) throw new AIUserError("Describe what happens here, or try reading the screen again.");
   return reading;
 }

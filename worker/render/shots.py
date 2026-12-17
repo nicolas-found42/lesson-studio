@@ -38,7 +38,7 @@ def take_shots(
     """Saves state{n}.png (n from 0) for every picture and returns the paths in order."""
     os.makedirs(out_dir, exist_ok=True)
     paths = [os.path.join(out_dir, f"state{n}.png") for n in range(len(states))]
-    url = f"{app_url.rstrip('/')}/render/slide?token={token}"
+    url = f"{app_url.rstrip('/')}/render/slide"
 
     with sync_playwright() as p:
         try:
@@ -48,6 +48,8 @@ def take_shots(
         try:
             ctx = browser.new_context(viewport={"width": W, "height": H}, device_scale_factor=SHOT_SCALE)
             page = ctx.new_page()
+            # Limit the token to the initial document. It must never reach image hosts or access logs.
+            page.route(url, lambda route: route.continue_(headers={**route.request.headers, "x-render-token": token}), times=1)
             resp = page.goto(url, wait_until="load", timeout=load_timeout_ms)
             if resp is None or resp.status != 200:
                 raise RuntimeError(f"The app's slide page answered {resp.status if resp else 'nothing'}. Is the app running at {app_url}, and does RENDER_TOKEN match?")
@@ -56,6 +58,7 @@ def take_shots(
             for n, state in enumerate(states):
                 page.evaluate("(r) => window.__renderSlide(r)", state.request())
                 page.evaluate("document.fonts.ready.then(() => true)")
+                page.eval_on_selector_all("#slide-root img", "images => Promise.all(images.map(image => image.decode()))")
                 page.screenshot(path=paths[n], clip={"x": 0, "y": 0, "width": W, "height": H})
                 if on_progress:
                     on_progress("shots", (n + 1) / len(states), f"Photographed picture {n + 1} of {len(states)}")

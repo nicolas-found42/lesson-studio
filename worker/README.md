@@ -1,70 +1,38 @@
-# Lesson Studio video worker
+# Lesson Studio renderer
 
-Turns an approved lesson into a narrated 1080p video: slide pictures + a voice + captions + generated background music.
+Follow the [local setup](../README.md) to launch both processes. For separate services, start `python -m render.worker` from this directory with the same absolute STUDIO_DATA_DIR and private RENDER_TOKEN as the web server. APP_URL points at the local web server. Use --once to claim one available job, optionally setting VIDEO_JOB_ID. The worker needs Python 3.11–3.13 with modern SQLite, Chrome or Playwright Chromium, and a bold TrueType font. Set CAPTION_FONT to override font detection.
 
-## How it works, in order
+The worker claims a job in SQLite, checks ownership, embeds private screenshots and captures the editor's slide component in Chromium. Kokoro generates 24 kHz PCM audio locally and the worker maps predicted phoneme durations to the written words. Repeating a render reuses recordings for unchanged slides with matching voice, speed and engine. If the selected voice fails, the job stops.
 
-1. **Pictures.** The web app has a hidden page (`/render/slide`) that draws any slide. `render/shots.py` opens it in Chrome and
-   photographs each slide state at 4K. Cards that appear one at a time get one photo per step.
-   *Why this way:* the video then looks exactly like the slides the user approved, because it is the same drawing code.
-2. **Voice.** `render/voice.py` records each slide's narration with `edge-tts` and keeps the time of every word.
-   *Why word times:* they decide when a card appears (just before the voice says it) and which word is highlighted in the captions.
-3. **Timeline.** `render/timeline.py` does the arithmetic: when each slide starts and ends, when each card appears, the captions.
-   It has no I/O, so it is easy to test.
-4. **Frames.** `render/video.py` draws 30 frames a second (slow camera push, crossfades, captions) and streams them to ffmpeg.
-5. **Sound.** The voice and a generated music track (`render/music.py`, no licence needed) are mixed; the music dips while someone speaks.
+Run `python -m render.model` as the worker user before going offline. The first uncached narration also provisions missing files. The graph and voice bundle live in `~/.lesson-studio/models/kokoro-v1.1`. To stage them on another host, copy the directory and set KOKORO_MODEL_DIR to its absolute path. Both files must pass the SHA-256 checks in [model.py](render/model.py). Run `python -m render.previews` to regenerate the web samples after a voice or speed change.
 
-## Set up (once)
+For normal pace, a measured overrun above 5% can speed up the narration by at most 8%. Word timings use the same factor. Explicit slower and faster choices keep their selected pace.
 
-The Python packages live in a folder **outside OneDrive** so OneDrive doesn't try to sync ten thousand small files:
+Pillow draws reveals, transitions and captions. NumPy synthesizes the music. FFmpeg encodes H.264 and mixes AAC audio. The database records a video only after the private MP4 is on disk. A successful job includes the output duration and the elapsed times for photography, narration, drawing and mixing. The job and published selection are separate so a new render keeps the previously approved video.
 
-```powershell
-python -m venv C:\Users\adejo\.lesson-studio\venv
-C:\Users\adejo\.lesson-studio\venv\Scripts\python.exe -m pip install -r requirements.txt
+Run `python -m pytest -q` here. A standalone sample render needs a separately started web app with matching RENDER_TOKEN. Run `python -m render samples/sample-lesson.json --out out/sample` with APP_URL set.
+
+## Frame rendering
+
+Install the accelerator with `python -m pip install ./fastframes` from this directory. It needs a C compiler and Python development headers at build time. Confirm the build with `python -c "import lesson_frames"`. If the module is absent, the worker uses Pillow. Reinstall after changing the C source and restart the worker.
+
+For standard 4K captures the renderer classifies tiles once. It skips filtering only where every contributing pixel has one color. Dense photographs, nonstandard inputs and machines without the extension use the original resize path. [Implementation notes and measurements](../docs/research/faster-video-frames.md) explain the tradeoffs.
+
+### Reproduce a comparison
+
+Start a web server with a shared RENDER_TOKEN and set APP_URL and RENDER_TOKEN for the worker. Use a new work folder. Capture once, then replay the same screenshots, narration timing, frame count and encoding settings on each revision. The replay writes a picture-only MP4. Add `--no-captions` to compare full-height slides.
+
+```sh
+KEEP_WORK=1 python -m render samples/sample-lesson.json --out out/bench
+python benchmark_frames.py samples/sample-lesson.json out/bench out/fast.mp4
 ```
 
-It uses the Chrome already installed on this PC, so nothing else needs downloading.
+To benchmark the previous worker from the same checkout, export it and copy only the timing script. Run both commands in the same Python environment. The older code always uses Pillow. Compare SHA-256 values across runs on the same machine. Compare decoded frames separately if container metadata differs.
 
-## Make a test video
-
-The web app must be running (`npm run dev` in `web/`). Then, from this folder:
-
-```powershell
-C:\Users\adejo\.lesson-studio\venv\Scripts\python.exe -m render samples/sample-lesson.json --out out/sample --app-url http://localhost:3000
+```sh
+git -C .. archive HEAD^ worker | tar -x -C out/bench
+cp benchmark_frames.py out/bench/worker/
+python out/bench/worker/benchmark_frames.py samples/sample-lesson.json out/bench out/reference.mp4
 ```
 
-The app address defaults to `http://localhost:3000`. The shared secret (`RENDER_TOKEN`) is read from `web/.env.local`.
-
-## Run the tests
-
-```powershell
-C:\Users\adejo\.lesson-studio\venv\Scripts\python.exe -m pytest
-```
-
-`tests/test_parity.py` fails if the timing numbers here drift from `web/lib/timing.ts`. They must match: the app uses them to
-predict the video's length.
-
-## Speed (measured on this PC, 95-second video)
-
-| Setup | Total time |
-|---|---|
-| One frame at a time, files in OneDrive (first version) | ~596 s |
-| Six parts drawn at once, files in OneDrive | ~384 s |
-| Six parts at once, files **outside** OneDrive | ~280 s |
-
-- **Parts at once.** `render/video.py` cuts the video into time ranges and draws them in separate processes. Each encodes its
-  own piece and the pieces are joined without re-encoding. Drawing alone scaled about 3x with six parts (the PC's other work
-  was using most of the rest of the CPU). The result matches the one-at-a-time video: 0 of 2,869 frames differ visibly.
-- **Keep working files out of OneDrive.** A video's working files are ~100 MB (4K pictures, audio mixes, video pieces).
-  Inside a synced folder, OneDrive and Robocopy used about 5 of 8 cores syncing them. The app's worker already works in
-  `C:\Users\<you>\.lesson-studio\work`; when you run `python -m render` by hand, pass an `--out` folder outside OneDrive too.
-- **Where the rest of the time goes** (the last run): photographing 38 s (the app compiles the slide page the first time in
-  development mode; a production build is much faster), drawing 225 s, sound 16 s. Drawing is limited by CPU, so a quieter PC
-  or more cores shortens it directly.
-
-## Known limits
-
-- **edge-tts is an unofficial service.** Good for private testing, not for a public launch. Swapping in Azure Speech means
-  changing `_speak` in `voice.py` only.
-- **Captions use a Windows system font** (Segoe UI). For hosting elsewhere, set `CAPTION_FONT` to a bundled `.ttf` file.
-- **Development-mode first photo is slow** (Next.js compiles the page the first time). A production build is much faster.
+Keep the benchmark directory private. It includes the source images and recordings.

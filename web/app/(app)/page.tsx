@@ -5,7 +5,7 @@ import FirstVisit from "@/components/FirstVisit";
 import { TopBar } from "@/components/ui";
 import { HomeLessons } from "@/components/MyLessons";
 import { loadLessons } from "@/lib/lessons";
-import { displayName, getSession } from "@/lib/supabase/server";
+import { displayName, getSession } from "@/lib/sqlite/server";
 
 /**
  * The home page. A person with no lessons gets a welcome that says what this does and how it works, with one button;

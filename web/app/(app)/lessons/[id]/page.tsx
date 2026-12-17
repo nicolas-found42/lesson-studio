@@ -30,7 +30,10 @@ async function LessonDetail({ params, searchParams }: { params: Promise<{ id: st
   const found = await loadLesson(id);
   if (!found) notFound();
   const { row, lesson } = found;
-  const status = await loadLessonStatus(row);
+  const [status, theme, summaries] = await Promise.all([
+    loadLessonStatus(row), themeForLesson(row.settings),
+    hasReached(row.stage, "video") ? loadVideoSummaries(row.id) : [],
+  ]);
   const settings = { ...DEFAULTS, ...(row.settings ?? {}) };
   const stage = row.stage; // the furthest step this lesson has reached; it only ever moves forward
 
@@ -41,12 +44,8 @@ async function LessonDetail({ params, searchParams }: { params: Promise<{ id: st
   const hrefFor = (k: StepKey) => (k === stage ? base : `${base}?step=${k}`);
   const ahead = shown !== stage; // looking at a step the lesson has already passed
 
-  const theme = await themeForLesson(row.settings); // the look this lesson is drawn with
-  // What the lesson is set to, shown beside every video so the choices (length, voice, pace, look) are never hidden.
   const facts: VideoFacts = { chosenSeconds: settings.durationSec, speed: settings.speed, slides: row.plan?.sections.length ?? 0, template: theme.name };
 
-  // Videos already made, counted cheaply (no links to sign) for the notes on the other steps.
-  const summaries = hasReached(stage, "video") ? await loadVideoSummaries(row.id) : [];
   const staleCount = summaries.filter((v) => isStale(v.plan_rev, row.plan_rev)).length;
   const rendering = Boolean(status.videoRunning);
 
@@ -69,14 +68,13 @@ async function LessonDetail({ params, searchParams }: { params: Promise<{ id: st
       );
   } else if (shown === "slides" && row.plan) {
     // Step 3: edit the slides. Editable any time afterwards; videos already made are not changed.
-    const { comments, versions } = await loadSlideExtras(row.id);
-    const { templates, ready } = await listTemplates();
+    const [{ comments, versions }, { templates }] = await Promise.all([loadSlideExtras(row.id), listTemplates()]);
     step = (
       <>
         <LaterWorkNote videoCount={summaries.length} staleCount={staleCount} rendering={rendering} videoHref={hrefFor("video")} />
         <SlidesEditor
           lessonId={row.id} plan={row.plan} durationSec={settings.durationSec} speed={settings.speed} comments={comments} versions={versions}
-          theme={theme} templates={ready ? templates.map((t) => ({ id: t.id, name: t.name })) : null} templateId={settings.templateId ?? null}
+          theme={theme} templates={templates.map((t) => ({ id: t.id, name: t.name }))} templateId={settings.templateId ?? null}
           ahead={stage !== "slides"}
         />
       </>

@@ -1,7 +1,7 @@
 "use server";
 import { checkZaiPlanOwner } from "@/lib/ai/zai-plan";
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
+import { database } from "@/lib/sqlite/database";
 import { writingProfile } from "@/lib/ai/writing-choice";
 import { listModels } from "@/lib/ai/catalog/list";
 import type { Choice } from "@/lib/ai/catalog/types";
@@ -22,17 +22,8 @@ export async function saveWritingModel(choice: Choice | null) {
     if (choice) checkZaiPlanOwner(choice.provider, profile.id);
     if (choice && !(await listModels(choice.provider)).some((m) => m.id === choice.model))
       return { error: "That model is no longer listed." };
-    const db = await createClient();
-    const { error } = await db
-      .from("profiles")
-      .update({ writing_model: choice ? { provider: choice.provider, model: choice.model } : null })
-      .eq("id", profile.id)
-      .select("id")
-      .single();
-    if (error)
-      return {
-        error: "Couldn’t save your writing model. Check that the writing model database migration has been applied.",
-      };
+    database().prepare("UPDATE accounts SET writing_model=? WHERE id=?").run(
+      choice ? JSON.stringify({provider:choice.provider,model:choice.model}) : null,profile.id);
     revalidatePath("/profile");
     revalidatePath("/profile/writing-model");
     return { saved: true };

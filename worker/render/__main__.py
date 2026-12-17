@@ -34,7 +34,7 @@ def main() -> int:
     ap.add_argument("--out", required=True, help="folder for the finished video and working files")
     ap.add_argument("--app-url", help="where the web app is running (default http://localhost:3000)")
     ap.add_argument("--token", help="the RENDER_TOKEN shared with the app")
-    ap.add_argument("--voice", help="e.g. en-US-JennyNeural (default: the plan's setting)")
+    ap.add_argument("--voice", help="e.g. af_heart (default: the plan's setting)")
     ap.add_argument("--speed", choices=["slower", "normal", "faster"])
     ap.add_argument("--no-captions", action="store_true")
     a = ap.parse_args()

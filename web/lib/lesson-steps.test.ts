@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advanceStage, canDeleteVideo, canEditStep, describeLesson, fmtAge, hasReached, isStale, JOB_SILENT_SEC, nextStep, openableStep, QUEUE_PATIENCE_SEC, CLOUD_QUEUE_PATIENCE_SEC, runningActivity, STALE_AFTER_SEC, WORKER_COMMAND, type Activity, type VideoJob } from "@/lib/lesson-steps";
+import { advanceStage, canDeleteVideo, canEditStep, describeLesson, fmtAge, hasReached, isStale, JOB_SILENT_SEC, nextStep, openableStep, QUEUE_PATIENCE_SEC, runningActivity, STALE_AFTER_SEC, type Activity, type VideoJob } from "@/lib/lesson-steps";
 
 const NOW = Date.parse("2026-11-25T12:00:00Z");
 const ago = (sec: number) => new Date(NOW - sec * 1000).toISOString();
@@ -94,46 +94,11 @@ describe("the video job", () => {
     expect(r.running).toBe(true);
   });
 
-  describe("when the video maker runs in the cloud", () => {
-    const cloud = { ...video, cloudWorker: true };
-
-    it("a queued video within a couple of minutes just says it is starting", () => {
-      const r = describeLesson({ ...cloud, job: job({ created_at: ago(QUEUE_PATIENCE_SEC + 40) }) });
-      expect(r.now).toMatchObject({ kind: "working", title: "Starting the video maker…" });
-      expect(r.now.detail).toContain("minute or two");
-      expect(r.now.command).toBeUndefined();
-      expect(r.now.detail).not.toContain("your computer");
-    });
-
-    it("a video that has waited a long time says it is slow, without sending anyone to a computer", () => {
-      const r = describeLesson({ ...cloud, job: job({ created_at: ago(CLOUD_QUEUE_PATIENCE_SEC + 60) }) });
-      expect(r.now.kind).toBe("waiting");
-      expect(r.now.title).toContain("longer than usual");
-      expect(r.now.detail).not.toContain("your computer");
-      expect(r.now.command).toBeUndefined();
-      expect(r.running).toBe(true);
-    });
-
-    it("a job that stops reporting says to try again, not to restart a program on a computer", () => {
-      const r = describeLesson({ ...cloud, job: job({ state: "working", created_at: ago(900), updated_at: ago(JOB_SILENT_SEC + 30) }) });
-      expect(r.now.kind).toBe("stalled");
-      expect(r.now.detail).not.toContain("your computer");
-      expect(r.now.command).toBeUndefined();
-    });
-
-    it("a working job and a failed job read the same as before", () => {
-      expect(describeLesson({ ...cloud, job: job({ state: "working", progress: 0.4, message: "Drawing", created_at: ago(60), updated_at: ago(3) }) }).now.title).toBe("Making the video…");
-      expect(describeLesson({ ...cloud, job: job({ state: "error", message: "The voice service didn't respond." }) }).now.kind).toBe("error");
-    });
-  });
-
-  it("a job nobody picks up says the video maker isn't running, and how to start it", () => {
+  it("a job nobody picks up offers a retry", () => {
     const r = describeLesson({ ...video, job: job({ created_at: ago(QUEUE_PATIENCE_SEC + 40) }) });
-    expect(r.now.kind).toBe("waiting");
-    expect(r.now.detail).toContain("running on your computer");
-    expect(r.now.command).toBe(WORKER_COMMAND);
-    expect(r.steps.find((s) => s.key === "video")!.status).toBe("Waiting…");
-    expect(r.running).toBe(true); // the page keeps checking, so it starts moving the moment the worker picks it up
+    expect(r.now.kind).toBe("stalled");
+    expect(r.now.detail).toContain("try again");
+    expect(r.running).toBe(false);
   });
 
   it("a working job shows its message and progress", () => {
@@ -145,7 +110,6 @@ describe("the video job", () => {
   it("a working job that has gone silent is called interrupted, with the way to restart", () => {
     const r = describeLesson({ ...video, job: job({ state: "working", created_at: ago(900), updated_at: ago(JOB_SILENT_SEC + 30) }) });
     expect(r.now.kind).toBe("stalled");
-    expect(r.now.command).toBe(WORKER_COMMAND);
     expect(r.running).toBe(false);
   });
 
@@ -155,9 +119,9 @@ describe("the video job", () => {
   });
 
   it("a failed job shows why, and where to retry", () => {
-    const r = describeLesson({ ...video, job: job({ state: "error", message: "The voice service didn't respond." }) });
+    const r = describeLesson({ ...video, job: job({ state: "error", message: "Local narration failed." }) });
     expect(r.now.kind).toBe("error");
-    expect(r.now.detail).toContain("The voice service didn't respond.");
+    expect(r.now.detail).toContain("Local narration failed.");
     expect(r.now.detail).toContain("Video step");
     expect(r.steps.find((s) => s.key === "video")!.status).toBe("Needs a retry");
   });

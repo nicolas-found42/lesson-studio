@@ -74,6 +74,13 @@ describe("attachScreens", () => {
     expect(pic.y + pic.h).toBeLessThanOrEqual(461);
     expect(unused).toEqual([2]);
   });
+  it("keeps long screenshot instructions between the picture and the footer", () => {
+    const { sections } = attachScreens([sec(), sec({ screen: 1, caption: "A longer instruction ".repeat(7) })], screens);
+    const [picture, , label] = sections[1].extras!;
+    expect(picture.y + picture.h).toBeLessThan(label.y);
+    expect(label.y + label.h).toBeLessThan(480);
+    expect(label.h).toBeGreaterThanOrEqual(3 * 24 * 1.35);
+  });
   it("adds no arrow when nothing was found to point at", () => {
     const { sections } = attachScreens([sec({ design: "cover" }), sec({ screen: 2 })], screens);
     expect(sections[1].extras?.map((e) => e.type)).toEqual(["image"]);

@@ -5,6 +5,7 @@ Wants=network-online.target
 
 [Service]
 User=lesson
+UMask=0077
 WorkingDirectory=/opt/lesson-studio/worker
 EnvironmentFile=/etc/lesson-studio/worker.env
 ExecStart=/opt/venv/bin/python -m render.worker

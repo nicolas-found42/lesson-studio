@@ -56,9 +56,7 @@ export function applyRevision(original: Section, revised: Section): Section {
     heading: revised.heading.trim() ? revised.heading : original.heading,
     narration: revised.narration.trim() ? revised.narration : original.narration,
     // Styling is the user's own work: a suggestion made earlier must never overwrite what they styled since.
-    ...(original.overrides ? { overrides: original.overrides } : {}),
-    ...(original.background ? { background: original.background } : {}),
-    ...(original.extras ? { extras: original.extras } : {}),
+    ...stylingOf(original),
   };
 }
 

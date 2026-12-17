@@ -1,88 +1,32 @@
-# Putting Lesson Studio on a rented server
+# Single-host deployment
 
-None of this has been run on a real server yet. Expect small surprises; tell Claude the exact error text and fix them one at a time.
+The web process and video worker share one persistent local filesystem. Keep the SQLite file, its journal and the private videos together. Do not run multiple independent instances or place the database on a network share.
 
-You will need: a Google Cloud account (a free trial is fine), a private GitHub repository (this one), a fresh Supabase project, your Anthropic key.
-(The same files work on Hetzner or any Ubuntu 24.04 server; only steps 1 to 3 differ. Hetzner's version: Ubuntu 24.04, CX23, paste the public key when
-creating the server, then log in as `root` instead of `lesson-studio-server` and skip `sudo -i`.)
+## Before merging
 
-## 1. Rent the server on Google Cloud (about 20 minutes, you)
-Screen names below are from memory and Google changes them. If one differs, tell Claude what you see.
-1. Go to console.cloud.google.com, sign in, and **activate the free trial** (a card is required; it should not be charged during the trial).
-2. Create a **project** named `lesson-studio` (a folder that groups the server and the bill).
-3. **Compute Engine, VM instances, Create instance**:
-   - Name: `lesson-studio`.
-   - Region: a European one near you (for example `europe-west1`). Zone: any.
-   - Machine configuration: **E2**, type **e2-medium** (2 vCPU, 4 GB). Read the **monthly estimate** on the right before continuing.
-   - Boot disk: **Change**, operating system **Ubuntu**, version **Ubuntu 24.04 LTS**, size **40 GB**, **Balanced** disk.
-   - Firewall: tick **Allow HTTP traffic** and **Allow HTTPS traffic**.
-   - Create.
-4. Add your login key: open the VM's page, **Edit**, find **SSH Keys**, **Add item**, paste the public key line (starts `ssh-ed25519`, ends
-   `lesson-studio-server`), **Save**. The last word of the line becomes your login name on the server.
-5. Give it a fixed address: **VPC network, IP addresses**, find the VM's external address and change its type from **Ephemeral** to **Static**
-   (name it `lesson-studio`). Copy the address.
+Pause any automatic deployment of main to the previous web host first. This branch starts a new database. It does not import old accounts, password hashes, lessons or files. Keep the old service and a backup available until the team verifies data transfer or accepts a fresh start. Never repoint an existing database at the new schema. A local trial needs only the [quick start](../README.md).
 
-## 2. First login (you)
-In PowerShell on your PC (replace `1.2.3.4` with the server's address):
+## Team host
 
-```powershell
-ssh -i $HOME\.ssh\lesson-studio-server lesson-studio-server@1.2.3.4
+1. On a fresh Ubuntu 24.04 host, review [setup-server.sh](setup-server.sh) before running it with sudo. It updates system packages, configures a firewall, installs Node 24, Python, browser dependencies and Caddy, and creates a dedicated lesson user. Confirm SSH access and firewall rules first. Register the generated public deploy key read-only if needed.
+2. As the lesson user, clone the repository into /opt/lesson-studio. For a pre-merge test use a separate host with the PR checked out. The update script tracks main, so run the install and build commands manually for that test.
+3. Copy [web.env.example](web.env.example) and [worker.env.example](worker.env.example) to /etc/lesson-studio/web.env and worker.env. Set ownership to root:lesson and mode 0640. Generate a shared random RENDER_TOKEN with a password manager. Set the public HTTPS origin, the provider key and model. Keep provider keys scoped to the process that uses them. Keep the worker user's home persistent for Kokoro's verified 142 MB voice files. If overriding KOKORO_MODEL_DIR, export the same path when provisioning.
+4. From web/ as lesson, run the following before publishing traffic.
+
+```sh
+node scripts/preflight.mjs /etc/lesson-studio/web.env /etc/lesson-studio/worker.env
+npm ci
+npm run build
+/opt/venv/bin/pip install -r ../worker/requirements.txt ../worker/fastframes
+/opt/venv/bin/python -c "import lesson_frames"
+/opt/venv/bin/playwright install chromium
+(cd ../worker && /opt/venv/bin/python -m render.model)
 ```
 
-Answer `yes` to the question about the fingerprint. Then become the all-powerful user on the server:
+5. Install the two lesson-*.service files under /etc/systemd/system, run systemctl daemon-reload and enable both services with systemctl enable --now lesson-web lesson-worker. Replace the example hostname in [Caddyfile](Caddyfile) with the domain pointing at the machine. Install it under /etc/caddy and reload Caddy. Expose only the HTTPS site. Restrict sign-ups at the network boundary for a team trial.
+6. Create an account. From web/ as lesson, run `STUDIO_DATA_DIR=/var/lib/lesson-studio node scripts/approve.mjs` to list pending requests. Verify the identity directly with the team member before passing their account ID as the last argument to the same command. Password signup does not verify email ownership. To enable [Google login](https://developers.google.com/identity/protocols/oauth2/web-server), configure both client values and register the exact public origin followed by /auth/callback.
+7. Create a lesson with synthetic references and a screenshot. Generate and approve the slides. Make a video, play, seek, download and approve it. Restart both services and confirm the video is still available. Check a second account cannot access it. Review disk space and journalctl output before admitting more testers.
 
-```bash
-sudo -i
-```
+## Updates and recovery
 
-## 3. Install the system pieces (you paste, about 5 minutes)
-The repository is private, so the server can't download it yet. Copy just the `deploy` folder from your PC. In a SECOND PowerShell window on your PC:
-
-```powershell
-scp -i $HOME\.ssh\lesson-studio-server -r C:\Users\adejo\dev\lesson-studio\deploy lesson-studio-server@1.2.3.4:/tmp/deploy
-```
-
-Then on the server (still as root after `sudo -i`):
-
-```bash
-bash /tmp/deploy/setup-server.sh
-```
-
-It prints a public key at the end. In GitHub: repository **Settings, Deploy keys, Add deploy key**, paste it, leave write access OFF.
-
-## 4. Get the code and the settings (you paste, Claude helps)
-On the server, as root:
-
-```bash
-sudo -iu lesson git clone git@github.com:adejokeolaosebikan/lesson-studio.git /opt/lesson-studio
-cp /opt/lesson-studio/deploy/web.env.example /etc/lesson-studio/web.env
-cp /opt/lesson-studio/deploy/worker.env.example /etc/lesson-studio/worker.env
-nano /etc/lesson-studio/web.env       # fill in the values, save with Ctrl+O, exit with Ctrl+X
-nano /etc/lesson-studio/worker.env    # the same RENDER_TOKEN; the service-role key
-chown root:lesson /etc/lesson-studio/*.env && chmod 640 /etc/lesson-studio/*.env
-```
-
-Make `RENDER_TOKEN` with `openssl rand -hex 32` and use the same value in both files. The values come from the new Supabase project
-(Project settings, API). Do not paste any of these keys into a chat.
-
-## 5. Build, start, and put the front door in (you paste)
-```bash
-sudo -iu lesson bash /opt/lesson-studio/deploy/deploy.sh
-cp /opt/lesson-studio/deploy/lesson-web.service /opt/lesson-studio/deploy/lesson-worker.service /etc/systemd/system/
-cp /opt/lesson-studio/deploy/Caddyfile /etc/caddy/Caddyfile
-systemctl daemon-reload
-systemctl enable --now lesson-web lesson-worker
-systemctl restart caddy
-systemctl status lesson-web lesson-worker --no-pager
-```
-
-Open `http://<the server address>` in a browser. You should see the login page. (Sign-in itself needs https and a domain; that comes later.)
-
-## 6. Check the risky parts
-- `journalctl -u lesson-worker -f` shows the video maker's log. Press Ctrl+C to stop watching.
-- Claude will help you make one test video and time it.
-
-## Later: updating
-```bash
-sudo -iu lesson bash /opt/lesson-studio/deploy/deploy.sh
-```
+Allow queued jobs to finish. Stop both services and take a consistent backup of /var/lib/lesson-studio including SQLite journal files, videos and work. Protect backups like the original data. For main updates use deploy/deploy.sh as lesson during a maintenance window. Restore both code and matching data together if the release fails. Changes made after the backup require reconciliation. Keep any previous hosting database separate until cutover is complete.
