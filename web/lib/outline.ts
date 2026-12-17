@@ -51,6 +51,12 @@ export const withSection = (plan: Plan, i: number, patch: Partial<Section>): Pla
   sections: plan.sections.map((s, j) => (j === i ? { ...s, ...patch } : s)),
 });
 
+// The writer is limited to ten assumptions. Later checks can add more, so
+// keep the server's full list when an edit passes through normalizePlan.
+export function editedPlan(draft: Plan, saved: Plan | null, approved = saved?.approved ?? false): Plan {
+  return { ...draft, assumptions: saved?.assumptions, rev: saved?.rev ?? 1, approved };
+}
+
 /** Problems that stop a plan being approved, in plain words. Empty when fine. */
 export function approvalProblems(plan: Plan): string[] {
   const out: string[] = [];

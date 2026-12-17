@@ -25,6 +25,10 @@ export function quoteSupports(quote: string | undefined, slideText: string): boo
   return words.filter((w) => have.has(w)).length / words.length >= 0.5;
 }
 
+export const missingQuoteNote = (slide: number) => `Slide ${slide} explains something that isn't backed by a line in your references. Check it, or add the source.`;
+
+export const mismatchedQuoteNote = (slide: number) => `Slide ${slide} quotes your references, but the quote isn't what the slide says. Check the slide says what the reference says.`;
+
 type Card = { title?: string; body?: string; items?: string[] };
 type Checkable = { design: string; screen?: number; source?: string; heading?: string; subtitle?: string; note?: string; cards?: Card[]; points?: string[]; narration?: string };
 
@@ -45,8 +49,8 @@ export function checkGrounding<S extends Checkable>(sections: S[], references: s
   sections.forEach((s, i) => {
     if (i === 0 || s.design === "cover" || s.screen) return;
     if (i === sections.length - 1) return; // the recap repeats what came before
-    if (!quoteFound(s.source, references)) notes.push(`Slide ${i + 1} explains something that isn't backed by a line in your references. Check it, or add the source.`);
-    else if (!quoteSupports(s.source, textOf(s))) notes.push(`Slide ${i + 1} quotes your references, but the quote isn't what the slide says. Check the slide says what the reference says.`);
+    if (!quoteFound(s.source, references)) notes.push(missingQuoteNote(i + 1));
+    else if (!quoteSupports(s.source, textOf(s))) notes.push(mismatchedQuoteNote(i + 1));
   });
   return { sections: stripped, notes };
 }

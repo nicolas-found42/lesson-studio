@@ -5,6 +5,7 @@ import { useReportLessonWork } from "./LessonWork";
 
 import { useActionState, useRef, useState } from "react";
 import { approveOutline, savePlan, writeOutline, type FormState } from "@/app/(app)/lessons/actions";
+import ScriptReview from "@/components/ScriptReview";
 import LengthPace from "@/components/LengthPace";
 import SubmitButton from "@/components/SubmitButton";
 import SlideFields, { input, label, small } from "@/components/SlideFields";
@@ -76,13 +77,7 @@ export default function OutlineEditor({
         </form>
       )}
 
-      {guesses.length > 0 && (
-        <div className="grid gap-1 rounded-2xl bg-[#fff2d6] p-4 text-sm text-[#8e5b00]">
-          <strong>Check these before you approve</strong>
-          <span>The AI guessed these, or said something your sources don&apos;t back. If any are wrong, change the script.</span>
-          <ul className="m-0 list-disc pl-5">{guesses.map((a, i) => <li key={i}>{a}</li>)}</ul>
-        </div>
-      )}
+      <ScriptReview notes={guesses} />
 
       <label className={label}>
         Lesson title

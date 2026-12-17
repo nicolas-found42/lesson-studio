@@ -9,7 +9,7 @@ import { reviewPlan, submittedScreens } from "@/lib/ai/review-plan";
 import { proposeIdeas, writePlan } from "@/lib/ai/provider";
 import { normalizePlan, type Plan, type Proposal } from "@/lib/ai/prompts";
 import type { IdeaState, LessonRow } from "@/lib/lesson-view";
-import { approvalProblems } from "@/lib/outline";
+import { approvalProblems, editedPlan } from "@/lib/outline";
 import { MAX_SOURCES } from "@/lib/references";
 import { whyNotEditable } from "@/lib/lesson-guard";
 import { advanceStage } from "@/lib/lesson-steps";
@@ -243,7 +243,7 @@ export async function savePlan(lessonId: string, draft: unknown): Promise<FormSt
   const plan = normalizePlan(draft, row.title);
   if (!plan) return { error: "Couldn't read your edits." };
 
-  if (!store.updateLesson(row.id,{ title: plan.title, plan: { ...plan, rev: row.plan.rev ?? 1, approved: row.plan.approved ?? false } })) {
+  if (!store.updateLesson(row.id, { title: plan.title, plan: editedPlan(plan, row.plan) })) {
     return { error: "Couldn't save." };
   }
   return null;
@@ -262,7 +262,7 @@ export async function approveOutline(_prev: FormState, fd: FormData): Promise<Fo
   const problems = approvalProblems(plan);
   if (problems.length) return { error: problems.join(" ") };
 
-  if (!store.updateLesson(row.id,{ title: plan.title, stage: advanceStage(row.stage, "slides"), plan: { ...plan, rev: row.plan?.rev ?? 1, approved: true } })) {
+  if (!store.updateLesson(row.id, { title: plan.title, stage: advanceStage(row.stage, "slides"), plan: editedPlan(plan, row.plan, true) })) {
     return { error: "Couldn't approve the outline. Try again." };
   }
   await logDone(store, row.id, "outline", "Outline approved", `${plan.sections.length} slides`);
