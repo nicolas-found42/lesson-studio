@@ -60,6 +60,7 @@ export function applyRevision(original: Section, revised: Section): Section {
   return {
     ...revised,
     speaker: original.speaker,
+    recording: original.recording,
     design: revised.design || original.design,
     heading: revised.heading.trim() ? revised.heading : original.heading,
     narration: revised.narration.trim() ? revised.narration : original.narration,

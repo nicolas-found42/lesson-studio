@@ -38,6 +38,13 @@ class SQLiteStore:
         row = self.db.execute("SELECT bytes FROM images WHERE path=?", (path,)).fetchone()
         return row["bytes"] if row else None
 
+    def download_slide_voice(self, owner_id: str, lesson_id: str, path: str):
+        row = self.db.execute(
+            "SELECT bytes FROM recordings WHERE owner_id=? AND lesson_id=? AND path=?",
+            (owner_id, lesson_id, path),
+        ).fetchone()
+        return row["bytes"] if row else None
+
     def claim_next_job(self, job_id: str | None = None):
         with self.db:
             row = self.db.execute("""

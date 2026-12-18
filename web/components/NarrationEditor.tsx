@@ -5,12 +5,13 @@ import { saveNarration } from "@/app/(app)/lessons/video-actions";
 import { useUnsavedWarning } from "./useAutosave";
 import { fmt, slideTimecodes, type SpeedId } from "@/lib/timing";
 import { VOICES, voiceName } from "@/lib/voices";
+import type { Recording } from "@/lib/slide-voice";
 import type { NarrationEdit } from "@/lib/narration-edit";
 import type { VideoSummary } from "@/lib/video-data";
 
 export type EditProps = {
   revision: number;
-  sections: (NarrationEdit & { heading: string })[];
+  sections: (NarrationEdit & { heading: string; recording?: Recording })[];
   previous?: Pick<VideoSummary, "id" | "chapters">;
   hasVideos: boolean;
 };
@@ -86,15 +87,17 @@ export default function NarrationEditor({ lessonId, sections, previous, revision
             <textarea rows={4} className="w-full rounded-xl border border-line p-3" value={slide.narration} maxLength={5000}
               onChange={e => patch({ narration: e.target.value })} />
           </label>
-          <label className="grid gap-1">Voice for this slide
+          {slide.recording ? (
+            <p>This slide uses your recording. Editing the text changes the captions only. Replace or remove the recording in Slides to change the audio.</p>
+          ) : <label className="grid gap-1">Voice for this slide
             <select className="w-full rounded-xl border border-line p-2" value={slide.speaker ?? ""}
               onChange={e => patch({ speaker: e.target.value || undefined })}>
               <option value="">Default ({voiceName(voice)})</option>
               {VOICES.map(v => <option key={v.id} value={v.id}>{v.name} · {v.note}</option>)}
             </select>
-          </label>
+          </label>}
           {draft.some(s => s.speaker) && <button className="text-left font-semibold text-blue"
-            onClick={() => update(draft.map(s => ({ ...s, speaker: undefined })))}>Use the default voice throughout</button>}
+            onClick={() => update(draft.map(s => ({ ...s, speaker: undefined })))}>Reset slide voice selections</button>}
         </fieldset>
       </div>
       {count > 0 && <div className="flex flex-wrap items-center gap-4 text-sm font-bold">

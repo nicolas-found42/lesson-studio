@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS images (
   path TEXT PRIMARY KEY, owner_id TEXT NOT NULL, lesson_id TEXT NOT NULL, bytes BLOB NOT NULL,
   FOREIGN KEY(owner_id,lesson_id) REFERENCES lessons(owner_id,id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS recordings (
+  path TEXT PRIMARY KEY, owner_id TEXT NOT NULL, lesson_id TEXT NOT NULL, bytes BLOB NOT NULL,
+  FOREIGN KEY(owner_id,lesson_id) REFERENCES lessons(owner_id,id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS entries (
   id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, lesson_id TEXT NOT NULL,
   kind TEXT NOT NULL CHECK(kind IN ('version','comment','event','job','video')),

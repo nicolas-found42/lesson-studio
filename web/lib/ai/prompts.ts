@@ -4,6 +4,7 @@ import { VOICES } from "@/lib/voices";
 import { DESIGN_IDS, DESIGNS, type Card, type SlideContent } from "@/lib/designs";
 import { normalizeOverrides } from "@/lib/element-style";
 import { normalizeExtras } from "@/lib/extras";
+import { normalizeRecording, type Recording } from "@/lib/slide-voice";
 import { lengths, MAX_SLIDES, slideCount, targetWords, words, type LessonSettings } from "@/lib/timing";
 import { normalizeShot, type Shot } from "@/lib/shots";
 import { MAX_SCREENS, screensBlock, type Screen } from "@/lib/screens";
@@ -11,7 +12,7 @@ import { CLAUDE_KNOWLEDGE } from "@/lib/claude-knowledge";
 
 export type Proposal = { title: string; hook: string; objective: string; audience: string; angle: string };
 /** `shot` is a request for a screenshot, shown to the author in the editor (never in the video). */
-export type Section = SlideContent & { speaker?: string; narration: string; points: string[]; shot?: Shot; /** A word-for-word quote from the references that backs a teaching slide. Checked, then removed. */ source?: string; /** One sentence under a screenshot: what to do here and why. Turned into text on the slide. */ caption?: string; /** Which captured screen (1-based) this slide is built around. Used once, then turned into a picture on the slide. */ screen?: number };
+export type Section = SlideContent & { speaker?: string; narration: string; /** The person's own recording of this slide's voiceover, used instead of the AI voice. */ recording?: Recording; points: string[]; shot?: Shot; /** A word-for-word quote from the references that backs a teaching slide. Checked, then removed. */ source?: string; /** One sentence under a screenshot: what to do here and why. Turned into text on the slide. */ caption?: string; /** Which captured screen (1-based) this slide is built around. Used once, then turned into a picture on the slide. */ screen?: number };
 export type Plan = {
   title: string;
   objective: string;
@@ -158,7 +159,8 @@ export function normalizeSection(s: Record<string, unknown>): Section {
   const source = typeof s.source === "string" && s.source.trim() ? s.source.replace(/\s+/g, " ").trim().slice(0, 240) : undefined;
   const caption = typeof s.caption === "string" && s.caption.trim() ? s.caption.replace(/\s+/g, " ").trim().slice(0, 160) : undefined;
   const screen = typeof s.screen === "number" && Number.isInteger(s.screen) && s.screen >= 1 && s.screen <= MAX_SCREENS ? s.screen : undefined;
-  const styled = { ...(overrides ? { overrides } : {}), ...(background ? { background } : {}), ...(extras ? { extras } : {}), ...(shot ? { shot } : {}), ...(screen ? { screen } : {}), ...(caption ? { caption } : {}), ...(source ? { source } : {}) };
+  const recording = normalizeRecording(s.recording);
+  const styled = { ...(recording ? { recording } : {}), ...(overrides ? { overrides } : {}), ...(background ? { background } : {}), ...(extras ? { extras } : {}), ...(shot ? { shot } : {}), ...(screen ? { screen } : {}), ...(caption ? { caption } : {}), ...(source ? { source } : {}) };
   if (!known) return { ...base, ...styled, design: "bullets" };
   return { ...base, ...styled, design: design as Section["design"], subtitle: String(s.subtitle ?? ""), cards, note: String(s.note ?? "") };
 }
@@ -217,9 +219,9 @@ export type RevisePromptInput = {
 };
 
 /** The slide as the AI sees it: its words and layout only, never the user's styling, added elements or colours (the AI would mangle them). */
-export function forAi(section: Section): Omit<Section, "overrides" | "extras" | "background"> {
-  const { overrides: _o, extras: _e, background: _b, ...plain } = section;
-  void _o; void _e; void _b;
+export function forAi(section: Section): Omit<Section, "overrides" | "extras" | "background" | "recording"> {
+  const { overrides: _o, extras: _e, background: _b, recording: _r, ...plain } = section;
+  void _o; void _e; void _b; void _r;
   return plain;
 }
 
@@ -253,7 +255,9 @@ export function normalizeRevision(raw: unknown, original: Section): Section | nu
     ...revised,
     heading: revised.heading.trim() ? revised.heading : original.heading,
     narration: revised.narration.trim() ? revised.narration : original.narration,
-    // The AI is not shown the user's styling, so a rewrite must not wipe it out.
+    // The AI is not shown the user's styling or recording, so a rewrite must not wipe them out.
+    recording: original.recording,
+    speaker: original.speaker,
     ...(revised.overrides || original.overrides ? { overrides: revised.overrides ?? original.overrides } : {}),
     ...(revised.background || original.background ? { background: revised.background ?? original.background } : {}),
     ...(revised.extras || original.extras ? { extras: revised.extras ?? original.extras } : {}),

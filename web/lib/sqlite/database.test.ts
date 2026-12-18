@@ -56,6 +56,19 @@ it("persists private lessons, preferences and screenshots across restart", () =>
   }
 });
 
+it("limits a recording to its author and lesson and removes it with the lesson", () => {
+  const { db, author, other, id } = setup();
+  const second = author.addLesson({ title: "Second", stage: "idea", idea: null });
+  author.saveRecording(id, "take", Buffer.from("audio"));
+  expect(other.recording(id, "take")).toBeNull();
+  expect(author.recording(second.id, "take")).toBeNull();
+  expect(() => other.saveRecording(id, "bad", Buffer.from("bad"))).toThrow();
+  expect(Buffer.from(author.recording(id, "take")!).toString()).toBe("audio");
+  db.prepare("DELETE FROM lessons WHERE id=?").run(id);
+  expect(author.recording(id, "take")).toBeNull();
+  db.close();
+});
+
 it("checks passwords and session lifetime, without linking an existing email to a new identity", async () => {
   vi.stubEnv("REQUIRE_APPROVAL", "true");
   const { db } = setup();

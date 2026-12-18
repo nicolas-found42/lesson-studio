@@ -7,6 +7,7 @@ import shutil
 import time
 from collections.abc import Callable
 
+from . import own_voice
 from .config import DEFAULT_VOICE, LEAD, OUTRO, PAUSE, PRE, SPEED_RATES, VOICE_IDS
 from .shots import take_shots
 from .states import build_states
@@ -76,6 +77,7 @@ def make_video(
     speed: str | None = None,
     captions: bool | None = None,
     on_progress: Progress | None = None,
+    fetch_voice: own_voice.Fetch | None = None,
 ) -> dict:
     """Builds `lesson.mp4` in out_dir and returns {mp4, seconds, bytes, voice, captions, took}."""
     validate(plan)
@@ -114,8 +116,14 @@ def make_video(
     recordings = [os.path.join(out_dir, f"voice{i}.wav") for i in range(1, len(sections) + 1)]
     voices = [s["speaker"] if s.get("speaker") in VOICE_IDS else voice for s in sections]
     music = settings.get("music", True)
+    own = own_voice.prepare(sections, fetch_voice, recordings)
+    for index in own:
+        voices[index] = "Your own voice"
+    if own:
+        voice = "Your own voice" if len(own) == len(sections) else "Recorded and generated voices"
     timings = speak_all(
         [s["narration"] for s in sections], voices, SPEED_RATES[speed], recordings,
+        own=own,
         on_slide=lambda n, total: report("voice", n / total, f"Recording the voice: slide {n + 1} of {total}"),
     )
     report("voice", 1.0, "Voice recorded")
@@ -123,7 +131,7 @@ def make_video(
 
     # 3. work out when everything happens
     durations = [duration(p) for p in recordings]
-    tempo = narration_tempo(durations, settings.get("durationSec"), speed)
+    tempo = 1.0 if own else narration_tempo(durations, settings.get("durationSec"), speed)
     if tempo != 1:
         durations = [d / tempo for d in durations]
         timings = [[{**word, "t": word["t"] / tempo, "d": word["d"] / tempo} for word in slide] for slide in timings]

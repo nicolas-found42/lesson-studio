@@ -34,6 +34,14 @@ def test_only_one_worker_claims_the_job(store, tmp_path):
     assert store.claim_next_job("job") is None
 
 
+def test_recording_is_scoped_to_the_job_owner_and_lesson(store):
+    with store.db as db:
+        db.execute("INSERT INTO recordings VALUES('take','u','l',?)", (b"speech",))
+    assert store.download_slide_voice("u", "l", "take") == b"speech"
+    assert store.download_slide_voice("other", "l", "take") is None
+    assert store.download_slide_voice("u", "other", "take") is None
+
+
 def test_images_and_activity(store):
     with store.db as db:
         db.execute("INSERT INTO images VALUES('picture','u','l',?)", (b"image",))

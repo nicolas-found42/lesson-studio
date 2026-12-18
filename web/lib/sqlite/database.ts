@@ -226,6 +226,16 @@ export class Studio {
     });
   }
 
+  saveRecording(lesson: string, path: string, bytes: Uint8Array) {
+    this.db.prepare("INSERT INTO recordings VALUES(?,?,?,?)").run(path, this.owner, lesson, bytes);
+  }
+
+  recording(lesson: string, path: string) {
+    const row = this.db.prepare("SELECT bytes FROM recordings WHERE owner_id=? AND lesson_id=? AND path=?")
+      .get(this.owner, lesson, path);
+    return row?.bytes instanceof Uint8Array ? row.bytes : null;
+  }
+
   saveImage(lesson: string, name: string, bytes: Uint8Array) {
     this.db.prepare("INSERT INTO images VALUES(?,?,?,?)").run(name, this.owner, lesson, bytes);
   }
