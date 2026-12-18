@@ -5,10 +5,12 @@ import { useRef, useState, useTransition } from "react";
 import { saveVideoSettings } from "@/app/(app)/lessons/video-actions";
 import NarrationEditor, { type EditProps } from "./NarrationEditor";
 import { SPEEDS, type SpeedId } from "@/lib/timing";
-import { VOICES } from "@/lib/voices";
+import Link from "next/link";
+import { narratorSummary } from "@/lib/slide-voice";
+import { VOICES, voiceName } from "@/lib/voices";
 
 /** Voice and captions for the video. Saved as soon as they change. */
-export default function VideoSettings({ lessonId, voice: v0, captions: c0, busy, music: m0, speed: s0, ...editor }: EditProps & { music: boolean; speed: SpeedId; lessonId: string; voice: string; captions: boolean; busy: boolean }) {
+export default function VideoSettings({ slidesHref, lessonId, voice: v0, captions: c0, busy, music: m0, speed: s0, ...editor }: EditProps & { slidesHref: string; music: boolean; speed: SpeedId; lessonId: string; voice: string; captions: boolean; busy: boolean }) {
   const [voice, setVoice] = useState(v0);
   const [captions, setCaptions] = useState(c0);
   const [music, setMusic] = useState(m0);
@@ -16,6 +18,8 @@ export default function VideoSettings({ lessonId, voice: v0, captions: c0, busy,
   // A refresh in another tab must not replace an unsaved draft or its revision.
   const [editing, setEditing] = useState<EditProps | null>(null);
   const displayed = editing ?? editor;
+  const ownVoice = narratorSummary(displayed.sections,
+    displayed.sections.some(s => !s.recording && s.speaker) ? "the voices selected for each slide" : voiceName(voice));
   const [status, setStatus] = useState("saved");
   const [saving, start] = useTransition();
   const player = useRef<HTMLAudioElement>(null);
@@ -63,11 +67,16 @@ export default function VideoSettings({ lessonId, voice: v0, captions: c0, busy,
   return (
     <div className="grid gap-5">
       <MakeVideoButton revision={editor.revision} lessonId={lessonId} busy={busy} saved={!saving && !editing} />
+      {ownVoice && (
+        <p role="status" className="rounded-2xl bg-blue-soft px-4 py-3 text-sm">
+          <strong>Your own voice.</strong> {ownVoice} <Link href={slidesHref} className="font-semibold text-blue hover:underline">Change recordings</Link>
+        </p>
+      )}
       {displayed.hasVideos && <NarrationEditor key={displayed.revision} {...displayed} lessonId={lessonId} busy={busy || saving}
         voice={voice} speed={speed} onDirty={dirty => setEditing(dirty ? displayed : null)} />}
       <fieldset className="grid gap-2">
         <legend className="mb-1 text-sm font-semibold">Default voice</legend>
-        <span className="text-sm text-muted">Listen to a sample without making a video. Studio uses this voice unless you choose another one for a slide.</span>
+        <span className="text-sm text-muted">Listen to a sample without making a video. Studio uses this voice unless a slide has its own recording or voice selection.</span>
         <audio ref={player} onEnded={() => setPlaying(undefined)} />
         {previewError && <p role="alert">Couldn’t play this sample. Try again.</p>}
         <div role="radiogroup" className="grid gap-2 sm:grid-cols-2">

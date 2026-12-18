@@ -15,6 +15,7 @@ import SlideFields, { fieldId, input, label, small } from "@/components/SlideFie
 import CropDialog from "@/components/CropDialog";
 import { ShotCard, ShotChecklist } from "@/components/ShotGuide";
 import SubmitButton from "@/components/SubmitButton";
+import VoiceRecorder from "@/components/VoiceRecorder";
 import type { Plan, Section } from "@/lib/ai/prompts";
 import { meterState } from "@/lib/outline";
 import { describeElement, hiddenKeys, stepScale, type ElementStyle } from "@/lib/element-style";
@@ -538,10 +539,13 @@ export default function SlidesEditor({
             </label>
             <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
               <SlideFields key={ids[index]} index={index} section={s} disabled={busy} onChange={patch} refreshKey={fieldsKey} />
-              <label className={label}>
-                <span>Voiceover <span className={small}>{words(s.narration)} words</span></span>
-                <textarea id={fieldId(index, "narration")} rows={9} className={input} value={s.narration} disabled={busy} onChange={(e) => patch({ narration: e.target.value })} />
-              </label>
+              <div className="grid content-start gap-3">
+                <label className={label}>
+                  <span>Voiceover <span className={small}>{words(s.narration)} words</span></span>
+                  <textarea id={fieldId(index, "narration")} rows={9} className={input} value={s.narration} disabled={busy} onChange={(e) => patch({ narration: e.target.value })} />
+                </label>
+                <VoiceRecorder key={ids[index]} lessonId={lessonId} recording={s.recording} disabled={busy} onChange={(recording) => patch({ recording })} />
+              </div>
             </div>
           </section>
         </div>

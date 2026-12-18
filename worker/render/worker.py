@@ -112,7 +112,10 @@ def process_job(
         if theme:
             video_plan["theme"] = theme
         video_plan = inline_images(video_plan, store.download_slide_image, folder=f"{owner_id}/{lesson_id}/")
-        result = render(video_plan, work_dir, app_url, token, on_progress=reporter)
+        result = render(
+            video_plan, work_dir, app_url, token, on_progress=reporter,
+            fetch_voice=lambda path: store.download_slide_voice(owner_id, lesson_id, path),
+        )
 
         store.update_job(job_id, progress=0.98, message="Saving the video")
         summary = f"Video ready: {result['seconds']} s, {result['bytes'] / 1e6:.1f} MB, voice {result['voice']}, made in {result['took']} s"

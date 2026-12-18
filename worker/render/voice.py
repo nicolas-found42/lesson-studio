@@ -106,12 +106,16 @@ def speak_all(
     speed: float,
     paths: list[str],
     on_slide: Callable[[int, int], None] | None = None,
+    own: dict[int, list[dict]] | None = None,
 ) -> list[list[dict]]:
     timings = []
     voices = [voice] * len(texts) if isinstance(voice, str) else voice
     for index, (text, path, speaker) in enumerate(zip(texts, paths, voices, strict=True)):
         if on_slide:
             on_slide(index, len(texts))
+        if own and index in own:
+            timings.append(own[index])
+            continue
         try:
             timings.append(recording(text, speaker, speed, Path(path)))
         except Exception as exc:

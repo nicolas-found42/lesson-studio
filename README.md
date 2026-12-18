@@ -24,7 +24,7 @@ Open [Lesson Studio](http://127.0.0.1:3100/signup) and create an account. The la
 
 ### Local voices
 
-[Kokoro](docs/research/keyless-narration.md) runs on the CPU. Setup downloads and verifies about 142 MB of model files once. Speech then works offline without a key or per-minute charge. Preview any of the eight voices on the Video step without spending a render request. Earlier videos keep their recorded voices. Older drafts default to Heart on the next render.
+[Kokoro](docs/research/keyless-narration.md) runs on the CPU. Setup downloads and verifies about 142 MB of model files once. Speech then works offline without a key or per-minute charge. In **Slides**, record or upload a voiceover for any slide. That recording takes precedence over the slide and default voices. Captions follow the script, so update the recording if you change the words. Recordings stay in SQLite with the lesson. Preview any of the eight voices on the Video step without spending a render request. Earlier videos keep their recorded voices. Older drafts default to Heart on the next render.
 
 ### Live providers
 

@@ -131,13 +131,26 @@ def test_a_successful_job_stores_the_video_before_moving_the_lesson_on_and_ends_
 def test_the_renderer_gets_the_lessons_plan_and_settings_and_a_folder_for_that_lesson(tmp_path):
     seen = {}
 
-    def spy(plan, out_dir, app_url, token, on_progress=None):
+    def spy(plan, out_dir, app_url, token, on_progress=None, **_):
         seen.update(plan=plan, out_dir=out_dir, app_url=app_url, token=token)
         return fake_render(plan, out_dir, app_url, token)
 
     run(FakeStore(LESSON), render=spy, tmp=tmp_path)
     assert seen["plan"] == {"title": "T", "sections": LESSON["plan"]["sections"], "settings": {"voice": "v"}}
     assert seen["out_dir"] == os.path.join(str(tmp_path), "L1") and seen["app_url"] == "http://app" and seen["token"] == "t"
+
+
+def test_the_renderer_is_given_a_way_to_fetch_a_persons_own_slide_recordings(tmp_path):
+    seen = {}
+
+    def spy(plan, out_dir, app_url, token, on_progress=None, fetch_voice=None, **_):
+        seen["fetch"] = fetch_voice
+        return fake_render(plan, out_dir, app_url, token)
+
+    store = FakeStore(LESSON)
+    store.download_slide_voice = lambda owner, lesson, path: f"{owner}/{lesson}/{path}".encode()
+    run(store, render=spy, tmp=tmp_path)
+    assert seen["fetch"]("f.webm") == b"U1/L1/f.webm"
 
 
 def test_a_failed_render_marks_the_job_failed_with_a_readable_message_and_does_not_move_the_lesson(tmp_path):

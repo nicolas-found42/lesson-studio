@@ -37,8 +37,8 @@ export default function VideoStep({
         </p>
       )}
 
-      <VideoSettings lessonId={row.id} speed={settings.speed} music={settings.music ?? true}
-        revision={row.plan_rev ?? 0} sections={sections.map(({ heading, narration, speaker }) => ({ heading, narration, speaker }))}
+      <VideoSettings slidesHref={slidesHref} lessonId={row.id} speed={settings.speed} music={settings.music ?? true}
+        revision={row.plan_rev ?? 0} sections={sections.map(({ heading, narration, speaker, recording }) => ({ heading, narration, speaker, recording }))}
         previous={latest && latest.plan_rev === row.plan_rev ? { id: latest.id, chapters: latest.chapters } : undefined}
         hasVideos={videoCount > 0} voice={renderVoice(settings.voice).id} captions={settings.captions} busy={busy} />
 
